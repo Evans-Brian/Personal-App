@@ -46,7 +46,7 @@ assertJO.equal(joPlans.jo('Old note').value.jo,false);
 const habitsValue={phone_game_before_morning_work:true,phone_game_before_afternoon_work:false,caffeine_after_4pm:true};
 assertJO.deepEqual(joPlans.habits('Body'+joPlans.serializeHabits(habitsValue)).value,habitsValue);
 assertJO.equal(joPlans.split('Body'+joPlans.serializeHabits(habitsValue)+joPlans.serializeJO(joValue)).body,'Body');
-assertJO.equal(joPlans.habits('Old note').value.phone_game_before_morning_work,false);
+assertJO.deepEqual(joPlans.habits('Old note').value,{});
 assertJO.equal(joPlans.caffeine(joPlans.habits('Old note').value).after4pm,null);
 const sleepValue={woke_up:true,awake_20_minutes:true,awake_1_hour:false,awake_2_hours:false};
 assertJO.deepEqual(joPlans.sleep('Body'+joPlans.serializeSleep(sleepValue)).value,sleepValue);

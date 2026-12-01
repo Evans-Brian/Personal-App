@@ -130,11 +130,9 @@ function content() {
   }
   const prefix=period==='evening'?JournalPlans.serialize(reviewTasks.map((t,i)=>({...t,done:el(`plan-done-${i}`).checked})))+`### Daily ratings\n\nDay satisfaction: ${el('rating-good').value || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${el('rating-productive').value || 'unrated'}\nProductivity scale: 10\n\n`:'';
   // Retain historical morning metadata without collecting a new daily sleep report.
-  const metadata=period==='morning'?JournalPlans.sleep(el('entry').value).metadata:JournalPlans.serializeHabits(JournalPlans.workHabits({
-    ...(el('last-caffeine-intake').dataset.edited==='true'?JournalPlans.withCaffeine(JournalPlans.habits(el('entry').value).value,el('last-caffeine-intake').dataset.intake):JournalPlans.habits(el('entry').value).value),
-    phone_game_before_morning_work:el('phone-game-before-morning-work')?.checked,
-    phone_game_before_afternoon_work:el('phone-game-before-afternoon-work')?.checked
-  },entry.date))+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
+  const metadata=period==='morning'?JournalPlans.sleep(el('entry').value).metadata:JournalPlans.serializeHabits(JournalPlans.workHabits(
+    el('last-caffeine-intake').dataset.edited==='true'?JournalPlans.withCaffeine(JournalPlans.habits(el('entry').value).value,el('last-caffeine-intake').dataset.intake):JournalPlans.habits(el('entry').value).value,
+    entry.date))+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
   return (period==='morning'?'<!-- carry-review: '+encodeURIComponent(JSON.stringify(carryChoices))+' -->\n':'')+prefix+parts.map((p,i)=>{
     const answer=period==='morning' && (i===1 || i===2)?[...document.querySelectorAll(`[id^="${i===2?'optional':'plan'}-"].plan-input`)].map(field=>field.value.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n'):el(`answer-${i}`).value.trim();
     return `### ${p.title}\n\n${answer}\n\n`;
@@ -324,6 +322,7 @@ function showEditor(text, preferGuided=true) {
       select.value=ratings[key] || '';select.addEventListener('change',changed);label.append(select);el('plan-review').append(label);
     }
   }
+  const morningTaskGroups=[];
   if(period==='morning' && yesterdayReflection){
     const reflection=document.createElement('section');reflection.className='prompt';
     const title=document.createElement('h3');title.textContent='From yesterday: what I would do differently';
@@ -346,26 +345,13 @@ function showEditor(text, preferGuided=true) {
 
         add.addEventListener('click',()=>{if(!busy)revealPlan(fieldPrefix,true);});group.append(add);
       }
-      el('guided').append(group);return;
+      morningTaskGroups.push(group);return;
     }
     const answer=document.createElement('textarea'); answer.id=`answer-${i}`; answer.value=part.answer; answer.rows=period==='evening'&&i===0?6:3;
     answer.setAttribute('aria-describedby',hint.id); answer.addEventListener('input',changed);
     group.append(label,hint,answer); el('guided').append(group);
   });
-  if(guided && period==='evening' && !JournalPlans.isWeekend(entry.date)){
-    const value=JournalPlans.habits(text).value;
-    const box=document.createElement('section');box.className='prompt';
-    const title=document.createElement('h3');title.textContent='Phone and game time';box.append(title);
-    for(const [id,key,labelText] of [
-      ['phone-game-before-morning-work','phone_game_before_morning_work','Phone/Game Time Before Morning Work'],
-      ['phone-game-before-afternoon-work','phone_game_before_afternoon_work','Phone/Game Time Before Afternoon Work']
-    ]){
-      const label=document.createElement('label');label.className='plan-check';
-      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.id=id;checkbox.checked=value[key]===true;
-      checkbox.addEventListener('change',changed);label.append(checkbox,document.createTextNode(labelText));box.append(label);
-    }
-    el('guided').append(box);
-  }
+  el('guided').prepend(...morningTaskGroups);
   if(guided && period==='evening'){
     const value=JournalPlans.jo(text).value;
     const box=document.createElement('section');box.className='prompt';

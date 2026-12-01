@@ -100,7 +100,7 @@
   function serializeJO(value){return '\n<!-- evening-jo: '+encodeURIComponent(JSON.stringify(value))+' -->\n';}
   function habits(text){
     const match=text.match(/<!-- evening-habits: (.*?) -->/);
-    let value={phone_game_before_morning_work:false,phone_game_before_afternoon_work:false};
+    let value={};
     if(match){try{value={...value,...JSON.parse(decodeURIComponent(match[1]))};}catch{}}
     return {body:text.replace(/\n?<!-- evening-habits: .*? -->\s*$/,''),value};
   }

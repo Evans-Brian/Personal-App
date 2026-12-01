@@ -19,7 +19,7 @@ function editor(habits={}){
   const nodes=[];function collect(node){nodes.push(node);node.children.forEach(collect);}collect(parent);
   const input=nodes.find(node=>node.id==='last-caffeine-intake'),status=nodes.find(node=>node.id==='caffeine-intake-status');
   const button=text=>nodes.find(node=>node.tag==='button' && node.textContent===text);
-  const controls={entry:{value:raw},'last-caffeine-intake':input,'phone-game-before-morning-work':{checked:true},'phone-game-before-afternoon-work':{checked:false},jo:{checked:false},'jo-worth':{checked:false},'jo-why':{value:''}};
+  const controls={entry:{value:raw},'last-caffeine-intake':input,jo:{checked:false},'jo-worth':{checked:false},'jo-why':{value:''}};
   Object.assign(context,{guided:true,period:'evening',entry:{date:'2026-11-06'},reviewTasks:[],parts:[{title:'Reflection'}],el:id=>controls[id]||{value:id.startsWith('answer-')?'An answer.':''}});
   vm.runInContext(content,context);
   return {input,status,button,save:()=>plans.habits(context.content()).value,changes:()=>changes,nodes};
@@ -28,17 +28,19 @@ for(const [time,after] of [['00:00',false],['08:45',false],['15:00',false],['16:
   assert.equal(plans.caffeine({caffeine_last_intake:time}).after4pm,after);
 }
 for(const flag of [true,false]){
-  const old=editor({caffeine_after_4pm:flag,custom_habit:'preserve'});
+  const old=editor({caffeine_after_4pm:flag,custom_habit:'preserve',phone_game_before_morning_work:true,phone_game_before_afternoon_work:false});
   assert.equal(old.input.value,'');assert.match(old.status.textContent,/exact time not recorded/);
   assert.equal(old.save().caffeine_after_4pm,flag);assert.equal(old.save().custom_habit,'preserve');
+  assert.equal(old.save().phone_game_before_morning_work,true);assert.equal(old.save().phone_game_before_afternoon_work,false);
   assert.equal(Object.hasOwn(old.save(),'caffeine_last_intake'),false);
   assert.equal(old.changes(),0,'Opening an entry must not create a draft.');
   old.button('5 p.m.').events.click();
   assert.equal(old.input.value,'17:00');assert.equal(old.button('5 p.m.').attributes['aria-pressed'],'true');
   assert.equal(old.save().caffeine_last_intake,'17:00');assert.equal(Object.hasOwn(old.save(),'caffeine_after_4pm'),false);
-  assert.equal(old.save().phone_game_before_morning_work,true);assert.equal(old.save().custom_habit,'preserve');
+  assert.equal(old.save().phone_game_before_morning_work,true);assert.equal(old.save().phone_game_before_afternoon_work,false);assert.equal(old.save().custom_habit,'preserve');
 }
 const current=editor();
+for(const key of ['phone_game_before_morning_work','phone_game_before_afternoon_work'])assert.equal(Object.hasOwn(current.save(),key),false,'New entries must not create answers for retired questions.');
 assert.equal(plans.caffeine(current.save()).after4pm,null);
 assert.equal(current.button('Not logged').attributes['aria-pressed'],'true');
 for(const hour of [3,4,5,6,7]){
@@ -46,6 +48,7 @@ for(const hour of [3,4,5,6,7]){
 }
 current.input.value='18:35';current.input.events.input();
 assert.equal(current.save().caffeine_last_intake,'18:35');assert.match(current.status.textContent,/6:35 p.m./);
+for(const key of ['phone_game_before_morning_work','phone_game_before_afternoon_work'])assert.equal(Object.hasOwn(current.save(),key),false,'Logging caffeine must not create retired answers.');
 current.button('No caffeine').events.click();
 assert.equal(current.input.value,'');assert.equal(current.save().caffeine_last_intake,'none');
 assert.equal(current.button('No caffeine').attributes['aria-pressed'],'true');
