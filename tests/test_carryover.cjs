@@ -103,4 +103,12 @@ for(const confirm of [true,false]){
 const blocked=editor({busy:true});blocked.button('Review task','Skip today').events.click();
 assert.equal(blocked.rows().length,1);assert.equal(blocked.changes(),0);
 assert.deepEqual(blocked.carryData.items,['Review task'],'Clearing the review must not mutate source tasks.');
+const multipleDays=editor();
+multipleDays.carryData.entries=[
+  {text:'Older task',key:'2026-10-29:Older task',source:'2026-10-29',reviewed:false},
+  {text:'Newer task',key:'2026-10-30:Newer task',source:'2026-10-30',reviewed:true}
+];
+multipleDays.context.renderCarryover();
+assert.equal(multipleDays.row('Older task').children.find(node=>node.className==='small').textContent,'From 2026-10-29 · completion unknown');
+assert.equal(multipleDays.row('Newer task').children.find(node=>node.className==='small').textContent,'From 2026-10-30 · not checked off');
 console.log('Carry-over pending-only rendering, actions, draft persistence and empty-queue checks passed.');

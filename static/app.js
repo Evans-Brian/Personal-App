@@ -412,11 +412,12 @@ function renderCarryover(){
   const pending=(carryData.entries || (carryData.items || []).map(text=>({text,key:carryData.source+':'+text}))).filter(item=>!carryChoices[item.key]);
   if(!pending.length)return;
   const title=document.createElement('h3');title.textContent='Carry forward?';panel.append(title);
-  const hint=document.createElement('p');hint.className='small';hint.textContent=`From ${carryData.source}${carryData.reviewed?' · not checked off':' · no saved evening checklist, so completion is unknown'}. Choose what belongs today. Handled items leave this queue; save your morning entry to keep your choices.`;panel.append(hint);
+  const hint=document.createElement('p');hint.className='small';hint.textContent='Unfinished tasks stay here across days until handled. Choose what belongs today; save your morning entry to keep your choices. Without an evening checklist, completion is unknown.';panel.append(hint);
   for(const item of pending){
     const task=item.text, key=item.key, text=task.replace(/^\[If time\] /,'');
     const row=document.createElement('div');row.className='carry-row';
     const label=document.createElement('p');label.textContent=text;row.append(label);
+    const source=document.createElement('p');source.className='small';source.textContent=`From ${item.source || carryData.source}${(item.reviewed ?? carryData.reviewed)?' · not checked off':' · completion unknown'}`;row.append(source);
     if(!carryChoices[key]){
       const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.textContent='×';remove.setAttribute('aria-label','Dismiss carried-over task without completing it');
       remove.addEventListener('click',()=>{if(busy || !confirm('Dismiss this task without completing it? Save your morning entry to keep this change.'))return;carryChoices[key]='Deleted';changed();renderCarryover();});row.append(remove);

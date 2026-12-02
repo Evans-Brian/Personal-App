@@ -99,6 +99,47 @@ class TaskHistoryTests(unittest.TestCase):
         task=next(r for r in self.j.task_history() if r['text']=='Finish tests')
         self.assertEqual(task['created'],'2026-09-15')
         self.assertEqual(task['followup_to'],'Build app')
+
+    def test_unhandled_tasks_survive_newer_plans_and_blank_days(self):
+        self.save('2026-09-15','morning',self.morning('Older priority')+'\n### Secondary Tasks\n\n- Older extra\n')
+        self.save('2026-09-15','evening','### Morning plans — evening check-in\n\n- [ ] Older priority\n- [ ] [If time] Older extra\n')
+        self.save('2026-09-16','morning',self.morning('Newer priority'))
+        self.save('2026-09-17','morning','### Priority Tasks\n\n')
+        result=self.j.carryover('2026-09-18')
+        self.assertEqual(result['items'],['Newer priority','Older priority','[If time] Older extra'])
+        self.assertEqual([(item['source'],item['reviewed']) for item in result['entries']],
+                         [('2026-09-16',False),('2026-09-15',True),('2026-09-15',True)])
+        self.save('2026-09-18','morning',self.morning('Another day',{'2026-09-15:Older priority':'Completed'}))
+        self.assertNotIn('Older priority',self.j.carryover('2026-09-19')['items'])
+        self.assertIn('[If time] Older extra',self.j.carryover('2026-09-19')['items'])
+
+    def test_latest_copy_prevents_duplicate_or_completed_task_resurrection(self):
+        self.save('2026-09-15','morning',self.morning('Read'))
+        self.save('2026-09-16','morning',self.morning('Read'))
+        self.save('2026-09-17','morning',self.morning('Other'))
+        queue=self.j.carryover('2026-09-18')
+        self.assertEqual(queue['items'].count('Read'),1)
+        self.assertEqual(next(item['key'] for item in queue['entries'] if item['text']=='Read'),'2026-09-16:Read')
+        self.save('2026-09-16','evening','### Morning plans — evening check-in\n\n- [x] Read\n')
+        self.assertNotIn('Read',self.j.carryover('2026-09-18')['items'])
+        self.save('2026-09-18','morning',self.morning('Read'))
+        self.assertIn('Read',self.j.carryover('2026-09-19')['items'])
+
+    def test_completed_newer_copy_does_not_revive_an_older_cooldown(self):
+        meta=quote(json.dumps({'original':'Read','cooldown':'2026-09-22'}))
+        self.save('2026-09-15','evening','### Morning plans — evening check-in\n\n- [ ] Read <!-- task-meta: '+meta+' -->\n')
+        self.save('2026-09-18','morning',self.morning('Read'))
+        self.save('2026-09-18','evening','### Morning plans — evening check-in\n\n- [x] Read\n')
+        self.save('2026-09-19','morning',self.morning('Other'))
+        self.assertNotIn('Read',self.j.carryover('2026-09-23')['items'])
+
+    def test_edited_completion_suppresses_older_original_copy(self):
+        self.save('2026-09-15','morning',self.morning('Build app'))
+        self.save('2026-09-16','morning',self.morning('Build app'))
+        meta=quote(json.dumps({'original':'Build app'}))
+        self.save('2026-09-16','evening','### Morning plans — evening check-in\n\n- [x] Built the app <!-- task-meta: '+meta+' -->\n')
+        self.save('2026-09-17','morning',self.morning('Other'))
+        self.assertEqual(self.j.carryover('2026-09-18')['items'],['Other'])
     def test_snoozed_tasks_survive_intervening_plans_and_reschedule(self):
         key='2026-09-15:Read'
         self.save('2026-09-15','morning',self.morning('Read'))

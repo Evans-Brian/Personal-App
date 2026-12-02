@@ -8,7 +8,7 @@ import tempfile
 import threading
 import json
 from urllib.parse import unquote
-from task_history import archive, evening_tasks
+from task_history import archive, evening_tasks, plans as morning_plans
 from day_context import day_context, add_day_context
 from migrate_evening_prompts import COMBINED_PROMPT, normalize_text as combine_evening_prompts
 from migrate_weekend_work_habits import normalize_text as remove_weekend_work_habits
@@ -27,7 +27,8 @@ class Conflict(Exception):
 
 class Journal:
     def carryover(self, day):
-        result = self._latest_carryover(day)
+        result = self._unresolved_carryover(day)
+        latest_keys = result.pop('_latest_keys')
         decisions = {}
         for path in sorted((self.vault / 'Journal').glob('????-??-??.md')):
             if path.stem >= day:
@@ -51,12 +52,13 @@ class Journal:
             except (ValueError, TypeError):
                 continue
         entries = []
-        for item in result['items']:
-            key = result['source'] + ':' + item
+        for item in result['entries']:
+            key = item['key']
             action = decisions.get(key, (None, None))[1]
             if action in ('Completed', 'Deleted') or (isinstance(action, str) and action.startswith('Added')):
                 continue
-            entries.append({'key': key, 'text': item, 'source': result['source']})
+            entries.append(item)
+        source_entries = {item['key']: item for item in result['entries']}
         for key, (chosen, action) in decisions.items():
             due = None
             if action == 'Skipped today':
@@ -68,15 +70,17 @@ class Journal:
                     continue
             if due:
                 entries = [item for item in entries if item['key'] != key]
-                if due <= day and len(key) > 11 and key[10] == ':':
-                    entries.append({'key': key, 'text': key[11:], 'source': key[:10]})
+                if (due <= day and len(key) > 11 and key[10] == ':'
+                        and latest_keys.get(key[11:], key) == key):
+                    entries.append(source_entries.get(key, {'key': key, 'text': key[11:], 'source': key[:10], 'reviewed': False}))
         result['entries'] = entries
         result['items'] = [item['text'] for item in entries]
         return result
 
-    def _latest_carryover(self, day):
+    def _unresolved_carryover(self, day):
         self.path(day)
-        resolved = set()
+        resolved, seen = set(), set()
+        result = {'source': None, 'items': [], 'entries': [], 'reviewed': False, '_latest_keys': {}}
         for path in sorted((self.vault / 'Journal').glob('????-??-??.md'), reverse=True):
             if path.stem >= day:
                 continue
@@ -90,14 +94,7 @@ class Journal:
                         resolved.update(key for key, action in choices.items() if action in ('Completed', 'Deleted'))
                 except (ValueError, TypeError):
                     pass
-            plans = []
-            for title, prefix in [('Priority Tasks', ''), ('Secondary Tasks', '[If time] '),
-                                  ('What would make today feel like a good day?', ''),
-                                  ('What would be great to do today, if I have time?', '[If time] ')]:
-                match = re.search(r'^### '+re.escape(title)+r'\s*\r?\n([\s\S]*?)(?=^### |\Z)', morning, re.M)
-                if match:
-                    lines = [s.strip() for s in match[1].splitlines() if s.strip()]
-                    plans.extend(prefix+re.sub(r'^(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)', '', s) for s in lines)
+            plans = morning_plans(morning)
             evening = record['sections']['evening']
             tasks = evening_tasks(evening)
             for task in tasks:
@@ -106,18 +103,29 @@ class Journal:
                     plans[plans.index(original)] = task['text']
                 elif task['text'] not in plans:
                     plans.append(task['text'])
+                # A newer edited copy also supersedes its earlier description.
+                if not task.get('followup') and original != task['text']:
+                    seen.add(original)
+                    result['_latest_keys'].setdefault(original, path.stem + ':' + task['text'])
             if not plans:
                 continue
             checks = re.search(r'^### Morning plans — evening check-in\s*\n([\s\S]*?)(?=^### |\Z)', evening, re.M)
+            if result['source'] is None:
+                result.update(source=path.stem, reviewed=bool(checks))
             done = [task['text'] for task in tasks if task['done'] or task.get('deleted')]
-            remaining = []
             for item in plans:
+                key = path.stem + ':' + item
+                if item in seen:
+                    continue
+                # Keep the newest occurrence, even when it was resolved, so an
+                # older copy cannot reappear after completion or a cooldown.
+                seen.add(item)
+                result['_latest_keys'].setdefault(item, key)
                 if item in done:
                     done.remove(item)
-                elif item not in remaining and path.stem+':'+item not in resolved:
-                    remaining.append(item)
-            return {'source': path.stem, 'items': remaining, 'reviewed': bool(checks)}
-        return {'source': None, 'items': [], 'reviewed': False}
+                elif key not in resolved:
+                    result['entries'].append({'key': key, 'text': item, 'source': path.stem, 'reviewed': bool(checks)})
+        return result
 
     def __init__(self, vault):
         self.vault = Path(vault).resolve()
