@@ -477,7 +477,8 @@ async function load() {
     if(period==='morning'){
       const previous=new Date(entry.date+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);
       const prior=await request('/api/entry?date='+previous.toISOString().slice(0,10));
-      const match=JournalPlans.jo(prior.sections.evening).body.match(/^### What would I do differently if I replayed today\?[^\S\r\n]*\r?\n([\s\S]*?)(?=^### |$(?![\s\S]))/m);
+      const {body}=JournalPlans.split(prior.sections.evening);
+      const match=body.match(/^### What would I do differently if I replayed today\?[^\S\r\n]*\r?\n([\s\S]*?)(?=^### |$(?![\s\S]))/m);
       yesterdayReflection=match?match[1].trim():'';
     }
     dirty=false; draftBase=entry.sections[period]; el('journal-conflict')?.remove(); activeDraftKey=null; recoveredDraftKey=null; draftStored=false; render(); status(entry.exists?'Note loaded.':'A fresh page. Your file will be created when you save.');recoverDraft();loadOuraDay(); }
