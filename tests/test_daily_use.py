@@ -36,7 +36,7 @@ class DailyUseTests(unittest.TestCase):
         journal = Journal(self.root / 'vault')
         record = journal.read('2026-09-17')
         record = journal.save(record['date'], 'morning', PROMPTS['morning'], record['revision'])
-        self.assertEqual(journal.history()[0], {'date':'2026-09-17','morning':'blank','evening':'missing','good':None,'productive':None})
+        self.assertEqual(journal.history()[0], {'date':'2026-09-17','morning':'blank','evening':'missing','good':None,'productive':None,'first_productivity_minutes':None})
         journal.save(record['date'], 'evening', PROMPTS['evening']+'A good walk.', record['revision'])
         self.assertEqual(journal.history()[0]['evening'], 'written')
 
@@ -50,6 +50,19 @@ class DailyUseTests(unittest.TestCase):
         history = journal.history()[0]
         self.assertEqual(history['morning'], 'blank')
         self.assertEqual(history['evening'], 'blank')
+
+    def test_first_productivity_is_read_from_the_saved_morning_only(self):
+        journal = Journal(self.root / 'vault')
+        title = '### Time to first productivity (minutes)\n\n'
+        day = '2026-09-17'
+        entry = journal.read(day)
+        entry = journal.save(day, 'evening', title + '90', entry['revision'])
+        self.assertIsNone(journal.history()[0]['first_productivity_minutes'])
+        for raw, expected in [('0', 0), ('45', 45), ('', None), ('-1', None), ('1.5', None), ('1441', None)]:
+            with self.subTest(raw=raw):
+                morning = title + raw + '\n\n<!-- morning-sleep: %7B%7D -->\n'
+                entry = journal.save(day, 'morning', morning, entry['revision'])
+                self.assertEqual(journal.history()[0]['first_productivity_minutes'], expected)
 
     def test_history_reads_ten_point_productivity(self):
         journal = Journal(self.root / 'vault')

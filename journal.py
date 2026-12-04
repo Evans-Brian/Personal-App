@@ -14,8 +14,15 @@ from migrate_evening_prompts import COMBINED_PROMPT, normalize_text as combine_e
 from migrate_weekend_work_habits import normalize_text as remove_weekend_work_habits
 from evening_feelings import NEGATIVE_PROMPT, with_negative_feelings, negative_answer
 
+FIRST_PRODUCTIVITY_TITLE = "Time to first productivity (minutes)"
+FIRST_PRODUCTIVITY = re.compile(
+    r"^### " + re.escape(FIRST_PRODUCTIVITY_TITLE)
+    + r"[ \t]*\r?\n\s*([0-9]{1,4})\s*(?=^### |^<!-- morning-sleep:|\Z)",
+    re.M,
+)
 PROMPTS = {
-    "morning": "### How am I feeling this morning?\n\n\n### Priority Tasks\n\n\n### Secondary Tasks\n\n\n### What might get in the way, and what could help?\n\n",
+    "morning": "### How am I feeling this morning?\n\n\n### Priority Tasks\n\n\n### Secondary Tasks\n\n\n"
+               f"### What might get in the way, and what could help?\n\n\n### {FIRST_PRODUCTIVITY_TITLE}\n\n",
     "evening": f"### {COMBINED_PROMPT}\n\n\n### {NEGATIVE_PROMPT}\n\n\n### What am I proud of today?\n\n\n### What would I do differently if I replayed today?\n\n",
 }
 RATING_1_TO_10 = {1: 1, 2: 3, 3: 6, 4: 8, 5: 10}
@@ -260,7 +267,10 @@ class Journal:
                         metrics['productive'] = RATING_1_TO_10.get(metrics['productive'], metrics['productive'])
                 else:
                     metrics = {'good':None,'productive':None}
-                entries.append({'date': path.stem, **statuses, **metrics})
+                first_productivity = FIRST_PRODUCTIVITY.search(record['sections']['morning'])
+                minutes = int(first_productivity[1]) if first_productivity else None
+                entries.append({'date': path.stem, **statuses, **metrics,
+                                'first_productivity_minutes': minutes if minutes is not None and minutes <= 1440 else None})
             except (ValueError, OSError):
                 entries.append({'date': path.stem, 'morning': 'needs review', 'evening': 'needs review'})
         return entries

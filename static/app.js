@@ -80,8 +80,9 @@ function showConflict(latest){
   el('status').closest('.actions').after(panel);
   status('Your draft and saved note differ. Review the versions below to continue.',true);
 }
+const firstProductivityTitle = 'Time to first productivity (minutes)';
 const prompts = {
-  morning: ['How am I feeling this morning?', 'Priority Tasks', 'Secondary Tasks', 'What might get in the way, and what could help?'],
+  morning: ['How am I feeling this morning?', 'Priority Tasks', 'Secondary Tasks', 'What might get in the way, and what could help?', firstProductivityTitle],
   evening: [JournalPlans.combinedEveningTitle, JournalPlans.negativeEveningTitle, 'What am I proud of today?', 'What would I do differently if I replayed today?']
 };
 const hints = {
@@ -92,9 +93,15 @@ function parsePrompts(text) {
   if(period==='evening')text=JournalPlans.split(JournalPlans.withNegativeFeelings(JournalPlans.combineEvening(text))).body;
   else text=JournalPlans.sleep(JournalPlans.upgrade(text)).body;
   const matches = [...text.matchAll(/^### (.+)\r?\n/gm)];
-  if (matches.length !== prompts[period].length || text.slice(0,matches[0].index).trim() || matches.some((m,i)=>m[1].trim()!==prompts[period][i])) return null;
+  const legacyMorning = period==='morning' && matches.length===prompts.morning.length-1;
+  if ((!legacyMorning && matches.length!==prompts[period].length) || text.slice(0,matches[0].index).trim() || matches.some((m,i)=>m[1].trim()!==prompts[period][i])) return null;
   const parsed=matches.map((m,i)=>({title:prompts[period][i], answer:text.slice(m.index+m[0].length, matches[i+1]?.index ?? text.length).trim()}));
-  if(period==='morning' && (JournalPlans.items(parsed[1].answer)===null || JournalPlans.items(parsed[2].answer,Infinity)===null))return null;
+  if(period==='morning'){
+    if(JournalPlans.items(parsed[1].answer)===null || JournalPlans.items(parsed[2].answer,Infinity)===null)return null;
+    if(legacyMorning)parsed.push({title:firstProductivityTitle,answer:''});
+    const minutes=parsed.at(-1).answer;
+    if(minutes && (!/^[0-9]{1,4}$/.test(minutes) || Number(minutes)>1440))return null;
+  }
   return parsed;
 }
 function caffeinePicker(parent,habits){
@@ -134,7 +141,15 @@ function content() {
     el('last-caffeine-intake').dataset.edited==='true'?JournalPlans.withCaffeine(JournalPlans.habits(el('entry').value).value,el('last-caffeine-intake').dataset.intake):JournalPlans.habits(el('entry').value).value,
     entry.date))+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
   return (period==='morning'?'<!-- carry-review: '+encodeURIComponent(JSON.stringify(carryChoices))+' -->\n':'')+prefix+parts.map((p,i)=>{
-    const answer=period==='morning' && (i===1 || i===2)?[...document.querySelectorAll(`[id^="${i===2?'optional':'plan'}-"].plan-input`)].map(field=>field.value.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n'):el(`answer-${i}`).value.trim();
+    let answer;
+    if(period==='morning' && (i===1 || i===2)){
+      const fields=document.querySelectorAll(`[id^="${i===2?'optional':'plan'}-"].plan-input`);
+      answer=[...fields].map(field=>field.value.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n');
+    }else{
+      const field=el(`answer-${i}`);
+      answer=field.value.trim();
+      if(field.name==='first-productivity-minutes' && answer && field.validity.valid)answer=String(field.valueAsNumber);
+    }
     return `### ${p.title}\n\n${answer}\n\n`;
   }).join('')+metadata;
 }
@@ -322,7 +337,7 @@ function showEditor(text, preferGuided=true) {
       select.value=ratings[key] || '';select.addEventListener('change',changed);label.append(select);el('plan-review').append(label);
     }
   }
-  const morningTaskGroups=[];
+  const morningPlanningGroups=[];
   if(period==='morning' && yesterdayReflection){
     const reflection=document.createElement('section');reflection.className='prompt';
     const title=document.createElement('h3');title.textContent='From yesterday: what I would do differently';
@@ -331,7 +346,12 @@ function showEditor(text, preferGuided=true) {
   if(guided) parts.forEach((part,i)=>{
     const group=document.createElement('div'); group.className='prompt';
     const label=document.createElement('label'); label.htmlFor=`answer-${i}`; label.textContent=part.title;
-    const hint=document.createElement('p'); hint.id=`answer-hint-${i}`; hint.textContent=hints[period][i];
+    const isProductivityTime=period==='morning' && part.title===firstProductivityTitle;
+    const hint=document.createElement('p');
+    hint.id=`answer-hint-${i}`;
+    hint.textContent=isProductivityTime
+      ? 'Minutes from waking up to starting your first productive activity. Leave blank if you haven’t started yet.'
+      : hints[period][i];
     if(period==='morning' && (i===1 || i===2)){
       const fieldPrefix=i===2?'optional':'plan';
       label.htmlFor=fieldPrefix+'-0';hint.textContent='Things you would like to move forward, experience, or follow up on. Add more items as needed.';
@@ -345,13 +365,27 @@ function showEditor(text, preferGuided=true) {
 
         add.addEventListener('click',()=>{if(!busy)revealPlan(fieldPrefix,true);});group.append(add);
       }
-      morningTaskGroups.push(group);return;
+      morningPlanningGroups.push(group);return;
     }
-    const answer=document.createElement('textarea'); answer.id=`answer-${i}`; answer.value=part.answer; answer.rows=period==='evening'&&i===0?6:3;
+    const answer=document.createElement(isProductivityTime?'input':'textarea');
+    answer.id=`answer-${i}`;
+    if(isProductivityTime){
+      answer.type='number';
+      answer.name='first-productivity-minutes';
+      answer.inputMode='numeric';
+      answer.min='0';
+      answer.max='1440';
+      answer.step='1';
+    }else{
+      answer.rows=period==='evening'&&i===0?6:3;
+    }
+    answer.value=part.answer;
     answer.setAttribute('aria-describedby',hint.id); answer.addEventListener('input',changed);
-    group.append(label,hint,answer); el('guided').append(group);
+    group.append(label,hint,answer);
+    if(isProductivityTime)morningPlanningGroups.push(group);
+    else el('guided').append(group);
   });
-  el('guided').prepend(...morningTaskGroups);
+  el('guided').prepend(...morningPlanningGroups);
   if(guided && period==='evening'){
     const value=JournalPlans.jo(text).value;
     const box=document.createElement('section');box.className='prompt';
@@ -508,7 +542,10 @@ el('reload').addEventListener('click',async()=>{
   load();
 });
 el('save').addEventListener('click',async()=>{
-  if(busy || !entry) return; controls(true); status('Saving…');
+  if(busy || !entry)return;
+  const firstProductivity=document.querySelector('#guided input[name="first-productivity-minutes"]');
+  if(firstProductivity && !firstProductivity.reportValidity())return;
+  controls(true); status('Saving…');
   try { const saved=await request('/api/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:entry.date,period,content:content(),revision:entry.revision})}); try{clearDrafts();}catch{} entry=saved; draftBase=saved.sections[period];el('journal-conflict')?.remove(); dirty=false;draftStored=false;render();status(saved.warning || 'Saved to your vault.',Boolean(saved.warning));loadHistory(); }
   catch(error) {
     if(error.status===409){try{showConflict(await request(`/api/entry?date=${encodeURIComponent(entry.date)}`));}catch(refreshError){status(refreshError.message,true);}}
@@ -559,6 +596,11 @@ function renderTrends(entries){
       const text=document.createElement('span');text.textContent=`${title}: ${value ?? '—'}`;cell.append(text);
       if(value!=null){const max=10;const bar=document.createElement('progress');bar.max=max;bar.value=value;bar.setAttribute('aria-label',`${date} ${title}: ${value} out of ${max}`);cell.append(bar);}line.append(cell);
     }
+    const firstProductivity=document.createElement('span');
+    firstProductivity.className='trend-first-productivity';
+    const minutes=row?.first_productivity_minutes;
+    firstProductivity.textContent=minutes==null?'First productivity: —':`First productivity: ${minutes} min`;
+    line.append(firstProductivity);
     el('trends').append(line);
   }
 }
