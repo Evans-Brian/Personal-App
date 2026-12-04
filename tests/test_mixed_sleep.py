@@ -65,6 +65,26 @@ class MixedSleepTests(unittest.TestCase):
             self.assertTrue(result['nights'][0]['overlapping_periods'])
             self.assertIsNone(result['nights'][0]['all_sleep_minutes'])
             self.assertEqual(result['summary']['all_sleep_minutes']['n'], 0)
+            self.assertEqual(result['monthly'][0]['asleep']['n'], 0)
+            self.assertIsNone(result['comparison']['recent']['all_sleep_minutes']['mean'])
+
+    def test_sleep_averages_count_mixed_nights_once_and_skip_missing_days(self):
+        older = dict(measured(), id='older-ring', day='2026-10-08',
+                     bedtime_start='2026-10-08T01:00:00-04:00',
+                     bedtime_end='2026-10-08T06:00:00-04:00')
+        with tempfile.TemporaryDirectory() as folder:
+            store = OuraStore(Path(folder) / 'oura.sqlite3')
+            store.import_records('sleep', [older, measured(), manual()])
+            result = analyze(store, start='2026-10-08', end='2026-10-22')
+            # One 300-minute night and one 420-minute night made of two periods.
+            self.assertEqual(result['coverage']['missing_days'], 13)
+            expected = {'n': 2, 'mean': 360, 'median': 360, 'sd': 60}
+            self.assertEqual(result['summary']['all_sleep_minutes'], expected)
+            self.assertEqual(result['monthly'][0]['asleep'], expected)
+            recent = result['comparison']['recent']['all_sleep_minutes']
+            previous = result['comparison']['previous']['all_sleep_minutes']
+            self.assertEqual((recent['n'], recent['mean']), (1, 420))
+            self.assertEqual((previous['n'], previous['mean']), (1, 300))
 
     def test_manual_only_period_is_visible_without_an_oura_main_session(self):
         with tempfile.TemporaryDirectory() as folder:
