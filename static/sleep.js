@@ -7,7 +7,15 @@
   const valid=value=>typeof value==='number' && Number.isFinite(value);
   const duration=value=>valid(value)?`${Math.floor(Math.round(value)/60)}h ${Math.round(value)%60}m`:'—';
   const mins=value=>valid(value)?`${Math.round(value)}m`:'—';
-  const awakeningNote=night=>night.awakening_timing_unknown?`${valid(night.waso_minutes)?'Self-reported awake time: '+mins(night.waso_minutes)+'. ':''}Exact time of the overnight awakening is unknown; this does not refer to your final wake-up. The awake position shown on the timeline is a guess and is excluded from hourly waking analysis.`:null;
+  function awakeningNote(night){
+    if(!night.awakening_timing_unknown)return null;
+    const awake=valid(night.awake_minutes)?night.awake_minutes:night.waso_minutes;
+    const total=valid(awake)?`Self-reported awake time: ${mins(awake)}. `:'';
+    const placement=night.stages?.some(run=>run.stage==='4')
+      ? ' The dashed awake segments show estimated positions. Hourly wake analysis uses known times.'
+      : '';
+    return total+'Exact times of overnight waking are unknown.'+placement;
+  }
   const metric=(value,unit='')=>valid(value)?`${Number(value.toFixed(1))}${unit}`:'—';
   const clock=value=>typeof value==='string'?clockNumber(Number(value.slice(11,13))*60+Number(value.slice(14,16))+Number(value.slice(17,19)||0)/60):'—';
   const clockNumber=value=>{if(!valid(value))return '—';const time=((Math.round(value)%1440)+1440)%1440,h=Math.floor(time/60);return `${h%12||12}:${String(time%60).padStart(2,'0')} ${h<12?'a.m.':'p.m.'}`;};
@@ -117,7 +125,8 @@
           const before=period.reported_awake_before_sleep;if(before)segment(position(before.start),position(before.end),'awake','Manual · awake (self-reported)',true);
           const runs=period.stages.length?period.stages:[{stage:'unknown',start_seconds:0,end_seconds:period.in_bed_minutes*60}];
           for(const run of runs){const stage={'1':'deep','2':'light','3':'rem','4':'awake'}[run.stage],provenance=stage==='awake'&&period.awakening_timing_unknown?' (illustrative placement; actual awakening time unknown)':period.stages_estimated&&stage&&stage!=='awake'?' (illustrative guess)':reported?' (self-reported)':'';
-            segment(base+run.start_seconds/60,base+run.end_seconds/60,stage||(reported?'unknown':null),`${reported?'Manual':'Oura'} · ${stage||(reported?'Sleep; stages unavailable':'In bed; stages unavailable')}${provenance}`,reported);
+            const activity=stage||(reported?'Reported window; stages unavailable':'In bed; stages unavailable');
+            segment(base+run.start_seconds/60,base+run.end_seconds/60,stage||(reported?'unknown':null),`${reported?'Manual':'Oura'} · ${activity}${provenance}`,reported);
           }
         }
         tracks.append(track);
@@ -156,12 +165,20 @@
   function renderNight(){const box=$('sleep-night-detail');box.replaceChildren();const night=data.nights.find(item=>item.id===selected);if(!night){box.append(node('p','Choose a night with a main sleep session.','sleep-empty'));return;}
     nightMetrics(box,[['Total sleep · all periods',duration(night.all_sleep_minutes)],['First recorded start',clock(night.first_bedtime)],['First sleep onset',clock(night.first_onset)],['Last wake / end',clock(night.last_wake)]]);
     if(night.overlapping_periods)box.append(node('p','Recording windows overlap. Both sources are shown, but the combined total is unknown to avoid double counting.','small'));
-    box.append(node('p','The timeline and total above include all recorded periods. Measurements below describe the main session; manual additions do not supply measured stage or physiological values. Blank gaps are unrecorded, not assumed awake.','small'));
+    box.append(node('h3','Sleep and awake periods'));
+    const periods=data.sessions.filter(item=>item.day===night.day);
+    for(const item of periods){
+      const awake=item.reported_awake_before_sleep;
+      if(awake)box.append(node('p',`Manual awake: ${clock(awake.start)}–${clock(awake.end)} (${mins(awake.minutes)}, self-reported).`,'small'));
+      const manual=item.data_source==='manual',source=manual?'Manual sleep':'Oura sleep';
+      const stageNote=item.stages_estimated?' Light, deep and REM stages are guesses.':!item.stages.length?' Stages unavailable.':'';
+      box.append(node('p',`${source}: ${clock(item.onset||item.bedtime)}–${clock(item.final_wake||item.out_of_bed)}, ${duration(item.asleep_minutes)} asleep.${stageNote}`,'small'));
+    }
     box.append(node('h3','Main session measurements'));
     if(night.data_source==='manual')box.append(node('p',night.stages_estimated?'Manual entry: sleep and wake times are self-reported and may be approximate. Light, deep and REM intervals are illustrative guesses, not Oura measurements, and are excluded from stage-duration trends. The reported sleep window is used for time in bed; actual bedtime and sleep latency are unknown.':'Manual entry: self-reported sleep times.','small'));
     box.append(node('p',`${night.day} · ${night.stages_estimated?'Illustrative guessed stages':night.stage_resolution_seconds?night.stage_resolution_seconds+'-second stages':'Stages unavailable'} · ${night.period_count} recorded sleep period${night.period_count===1?'':'s'}`,'small'));
-    nightMetrics(box,[['In bed',clock(night.bedtime)],['Estimated sleep onset',clock(night.onset)],['Final wake',clock(night.final_wake)],['Out of bed',clock(night.out_of_bed)],['Time asleep',duration(night.asleep_minutes)],['Time to fall asleep',mins(night.latency_minutes)],['Awake during sleep',mins(night.waso_minutes)],['Longest awakening',mins(night.longest_wake_minutes)],['Awakenings ≥5 min',metric(night.awakenings_5m)],['Total awake in bed',mins(night.awake_minutes)],['Sleep efficiency',metric(night.efficiency,'%')],['Sleep score',metric(night.sleep_score,' / 100')],['Average HRV',metric(night.hrv,' ms')],['Average heart rate',metric(night.heart_rate,' bpm')],['Lowest heart rate',metric(night.lowest_heart_rate,' bpm')],['Breathing rate',metric(night.breathing_rate,' / min')],['SpO₂ average',metric(night.spo2,'%')],['Breathing disturbance index',metric(night.breathing_disturbance_index)],['Temperature deviation',metric(night.temperature_deviation,' °C')],['Restless periods',metric(night.restless_periods)]]);
-    const warnings=[];if(night.low_battery)warnings.push('Oura flagged a low battery.');if(night.offset_changed)warnings.push('The UTC offset changed during this session. Stage times retain the starting offset.');if(night.main_period_count>1)warnings.push('Multiple main-sleep sessions: nightly trends use the longest; other sessions are listed below.');if(!night.stages.length)warnings.push('Usable stages are missing. Awakening timings are unknown.');if(warnings.length)box.append(node('p',warnings.join(' '),'small'));
+    nightMetrics(box,[['In bed',clock(night.bedtime)],['Estimated sleep onset',clock(night.onset)],['Final wake',clock(night.final_wake)],['Out of bed',clock(night.out_of_bed)],['Time asleep',duration(night.asleep_minutes)],['Time to fall asleep',mins(night.latency_minutes)],['Awake during sleep',mins(night.waso_minutes)],['Longest awakening',mins(night.longest_wake_minutes)],['Awakenings ≥5 min',metric(night.awakenings_5m)],['Awake in bed · main session',mins(night.awake_minutes)],['Sleep efficiency',metric(night.efficiency,'%')],['Sleep score',metric(night.sleep_score,' / 100')],['Average HRV',metric(night.hrv,' ms')],['Average heart rate',metric(night.heart_rate,' bpm')],['Lowest heart rate',metric(night.lowest_heart_rate,' bpm')],['Breathing rate',metric(night.breathing_rate,' / min')],['SpO₂ average',metric(night.spo2,'%')],['Breathing disturbance index',metric(night.breathing_disturbance_index)],['Temperature deviation',metric(night.temperature_deviation,' °C')],['Restless periods',metric(night.restless_periods)]]);
+    const warnings=[];if(night.low_battery)warnings.push('Oura flagged a low battery.');if(night.offset_changed)warnings.push('The UTC offset changed during this session. Stage times retain the starting offset.');if(night.main_period_count>1)warnings.push('Multiple main-sleep sessions: nightly trends use the longest; other sessions are listed above.');if(!night.stages.length)warnings.push('Usable stages are missing. Awakening timings are unknown.');if(warnings.length)box.append(node('p',warnings.join(' '),'small'));
     box.append(node('h3','Main session awakenings lasting at least five minutes'));
     const events=night.awakenings.filter(item=>item.minutes>=5);
     const timingNote=awakeningNote(night);
@@ -175,12 +192,6 @@
     const intake=night.caffeine_last_intake,caffeineText=intake==='none'?'no caffeine':intake?`last intake at ${clockNumber(Number(intake.slice(0,2))*60+Number(intake.slice(3)))}`:night.caffeine_after_4pm===null?'not logged':`${night.caffeine_after_4pm?'after 4 p.m.':'none after 4 p.m.'} (exact time not recorded)`;
     box.append(node('p',`Evening caffeine log (${night.caffeine_day}): ${caffeineText}${caffeineText.endsWith('.')?'':'.'}${reportText}`,'small'));
     const curves=node('div',null,'sleep-physiology-night');for(const [key,title,color] of [['heart_rate','Heart rate (bpm)',colors.asleep],['hrv','HRV (ms)',colors.hrv]]){const cell=node('div');samples(cell,night,key,title,color);curves.append(cell);}box.append(curves);
-    const periods=data.sessions.filter(item=>item.day===night.day);box.append(node('h3','All recorded sleep periods'));
-    for(const item of periods){
-      const manual=item.data_source==='manual',source=manual?'Manual · self-reported':'Oura',stageNote=item.stages_estimated?' Light, deep and REM stages are guesses.':!item.stages.length?' Stages unavailable.':'';
-      box.append(node('p',`${source}: ${clock(item.onset||item.bedtime)}–${clock(item.final_wake||item.out_of_bed)}, ${duration(item.asleep_minutes)} asleep.${stageNote}`,'small'));
-      const awake=item.reported_awake_before_sleep;if(awake)box.append(node('p',`Before this manual sleep: awake ${clock(awake.start)}–${clock(awake.end)} (${mins(awake.minutes)}, self-reported).`,'small'));
-    }
     const rec=night.bedtime_recommendation;if(rec?.recommendation)box.append(node('p','Oura bedtime recommendation: '+rec.recommendation.replaceAll('_',' ')+'.','small'));
     const stress=night.daytime_stress;if(stress)box.append(node('p',`Daytime stress context on ${stress.day}: ${mins(valid(stress.stress_high)?stress.stress_high/60:null)} high stress; ${mins(valid(stress.recovery_high)?stress.recovery_high/60:null)} recovery.`,'small'));
   }

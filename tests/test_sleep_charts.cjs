@@ -54,12 +54,14 @@ assert.deepEqual(clicks,[['late',true]]);
 assert.equal(controls['sleep-timeline-more'].hidden,true);
 assert.equal(JSON.stringify(nights),original,'The display window must not modify source sleep records.');
 console.log('Sleep timeline totals, manual labels, clock range, clipping and selection checks passed.');
-const wakeNote=source.match(/^  const awakeningNote=.*$/m)[0];
+const wakeNote=source.slice(source.indexOf('  function awakeningNote('),source.indexOf('  const metric='));
 const minuteFormatter=source.match(/^  const mins=.*$/m)[0];
 vm.runInContext(minuteFormatter+'\n'+wakeNote,context);
 assert.equal(vm.runInContext('awakeningNote({awakening_timing_unknown:false})',context),null);
-assert.match(vm.runInContext('awakeningNote({awakening_timing_unknown:true,waso_minutes:15})',context),/Self-reported awake time: 15m\. Exact time of the overnight awakening is unknown/);
-assert.match(vm.runInContext('awakeningNote({awakening_timing_unknown:true,waso_minutes:null})',context),/^Exact time of the overnight awakening is unknown/);
+assert.equal(vm.runInContext('awakeningNote({awakening_timing_unknown:true,waso_minutes:null,awake_minutes:15,stages:[]})',context),
+  'Self-reported awake time: 15m. Exact times of overnight waking are unknown.');
+assert.match(vm.runInContext("awakeningNote({awakening_timing_unknown:true,waso_minutes:15,stages:[{stage:'4'}]})",context),
+  /15m.*dashed awake segments show estimated positions/);
 
 // A date with both sources must render both lanes and the known intervening wake.
 const mixed={id:'ring',day:'2026-10-02',data_source:'oura',asleep_minutes:300,all_sleep_minutes:420};
@@ -79,7 +81,7 @@ assert.match(manualLane.children[0].title,/Manual · awake \(self-reported\).*6:
 assert.equal(manualLane.children[0].style.left,'50%');
 assert.equal(manualLane.children[0].style.width,'6.25%');
 assert.match(manualLane.children[1].className,/stage-unknown.*sleep-manual-segment/);
-assert.match(manualLane.children[1].title,/Manual · Sleep; stages unavailable.*7:00 a.m.–9:00 a.m./);
+assert.match(manualLane.children[1].title,/Manual · Reported window; stages unavailable.*7:00 a.m.–9:00 a.m./);
 assert.equal(manualLane.children[1].style.left,'56.25%');
 assert.equal(manualLane.children[1].style.width,'12.5%');
 assert.equal(JSON.stringify(context.data),unchanged,'Rendering cannot alter either source.');
