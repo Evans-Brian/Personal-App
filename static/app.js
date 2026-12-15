@@ -125,6 +125,81 @@ function caffeinePicker(parent,habits){
   }
   box.append(label,hint,input,choices,status);parent.append(box);refresh();
 }
+function enableEveningTaskDrag(list, dropTask) {
+  let drag=null, target=null, frame=0;
+
+  function updateTarget(x,y) {
+    target?.row.classList.remove('drop-before','drop-after');
+    target=null;
+    const bounds=list.getBoundingClientRect();
+    if(x<bounds.left || x>bounds.right || y<bounds.top || y>bounds.bottom)return;
+    for(const row of list.children){
+      if(row.hidden)continue;
+      const rect=row.getBoundingClientRect();
+      if(y>rect.bottom)continue;
+      if(row===drag.row)return;
+      const after=y>rect.top+rect.height/2;
+      row.classList.add(after?'drop-after':'drop-before');
+      target={row,after};
+      return;
+    }
+  }
+
+  function stopDrag() {
+    cancelAnimationFrame(frame);
+    frame=0;
+    target?.row.classList.remove('drop-before','drop-after');
+    drag.row.classList.remove('task-dragging');
+    drag=null;
+    target=null;
+  }
+
+  function updateDrag() {
+    frame=0;
+    if(!list.isConnected || busy){stopDrag();return;}
+    const {x,y}=drag;
+    const {left,right,top,bottom}=list.getBoundingClientRect();
+    if(x>=left && x<=right){
+      // Keep long checklists reachable while the handle has pointer capture.
+      const edge=56;
+      const scroll=y<edge && top<0?-10:y>window.innerHeight-edge && bottom>window.innerHeight?10:0;
+      if(scroll){
+        window.scrollBy(0,scroll);
+        frame=requestAnimationFrame(updateDrag);
+      }
+    }
+    updateTarget(x,y);
+  }
+
+  list.addEventListener('pointerdown',event=>{
+    const handle=event.target.closest('.task-drag');
+    if(!handle || busy || drag || !event.isPrimary || event.button!==0)return;
+    const {pointerId,clientX,clientY}=event;
+    handle.setPointerCapture(pointerId);
+    drag={row:handle.closest('.evening-task'),pointerId,startX:clientX,startY:clientY,moved:false};
+  });
+  list.addEventListener('pointermove',event=>{
+    if(drag?.pointerId!==event.pointerId)return;
+    const {clientX:x,clientY:y}=event;
+    if(!drag.moved && Math.hypot(x-drag.startX,y-drag.startY)<5)return;
+    drag.moved=true;
+    drag.x=x;
+    drag.y=y;
+    drag.row.classList.add('task-dragging');
+    if(!frame)updateDrag();
+  });
+  list.addEventListener('pointerup',event=>{
+    if(drag?.pointerId!==event.pointerId)return;
+    if(drag.moved && !busy)updateTarget(event.clientX,event.clientY);
+    const source=drag.row, destination=target;
+    stopDrag();
+    if(destination && !busy)dropTask(source,destination.row,destination.after);
+  });
+  const cancel=event=>{if(drag?.pointerId===event.pointerId)stopDrag();};
+  list.addEventListener('pointercancel',cancel);
+  list.addEventListener('lostpointercapture',cancel);
+}
+
 function content() {
   if (!guided) return el('entry').value;
   if(period==='morning'){
@@ -178,7 +253,7 @@ function showEditor(text, preferGuided=true) {
     const title=document.createElement('h3');title.textContent='How did your plans go?';el('plan-review').append(title);
     const hint=document.createElement('p');hint.className='small';hint.textContent=reviewTasks.length?'Drag the handles or use the arrows to reorder. Check a task and Submit to clear it and save your evening entry.':'No tasks yet. Add an evening task below.';el('plan-review').append(hint);
     const list=document.createElement('div');el('plan-review').append(list);
-    const rows=new Map();let dragged=null;
+    const rows=new Map();
     const refreshOrder=()=>{
       let previousVisible=null;
       reviewTasks.forEach((task,index)=>{
@@ -197,6 +272,11 @@ function showEditor(text, preferGuided=true) {
       reviewTasks.splice(from,1);reviewTasks.splice(index,0,task);
       refreshOrder();changed();status('Task order updated. Save your evening entry to keep it.');
     };
+    enableEveningTaskDrag(list,(source,destination,after)=>{
+      const order=[...list.children];
+      const from=order.indexOf(source),to=order.indexOf(destination);
+      move(reviewTasks[from],to+Number(after)-Number(from<to));
+    });
     reviewTasks.forEach((task,i)=>{
       const row=document.createElement('div');row.className='evening-task';rows.set(task,row);list.append(row);
       const divider=document.createElement('hr');divider.className='plan-group-divider';row.append(divider);
@@ -204,29 +284,11 @@ function showEditor(text, preferGuided=true) {
       const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.textContent='×';remove.setAttribute('aria-label','Delete task');
       remove.addEventListener('click',()=>{if(busy || !confirm('Delete this task? It will no longer carry forward. Save your evening entry to keep this change.'))return;task.deleted=true;refreshOrder();changed();});row.append(remove);
       const groupTitle=document.createElement('h4');groupTitle.className='plan-category-title';groupTitle.textContent=task.text.startsWith('[If time] ')?'Secondary Tasks':'Priority Tasks';row.insertBefore(groupTitle,toolbar);
-      const handle=document.createElement('button');handle.type='button';handle.textContent='⠿';handle.draggable=true;handle.className='task-drag';handle.setAttribute('aria-label','Drag to reorder task');toolbar.append(handle);
+      const handle=document.createElement('button');handle.type='button';handle.textContent='⠿';handle.className='task-drag';handle.setAttribute('aria-label','Drag to reorder task');toolbar.append(handle);
       for(const [symbol,delta,name] of [['↑',-1,'up'],['↓',1,'down']]){
         const button=document.createElement('button');button.type='button';button.textContent=symbol;button.setAttribute('aria-label','Move task '+name);
         button.addEventListener('click',()=>{let target=reviewTasks.indexOf(task)+delta;while(target>=0 && target<reviewTasks.length && rows.get(reviewTasks[target]).hidden)target+=delta;move(task,target);button.focus();});toolbar.append(button);
       }
-      handle.addEventListener('dragstart',event=>{
-        if(busy){event.preventDefault();return;}
-        dragged=task;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain','journal-task');
-      });
-      handle.addEventListener('dragend',()=>{dragged=null;list.querySelectorAll('.drop-before,.drop-after').forEach(node=>node.classList.remove('drop-before','drop-after'));});
-      row.addEventListener('dragover',event=>{
-        if(!dragged || dragged===task || busy)return;
-        event.preventDefault();event.dataTransfer.dropEffect='move';
-        const after=event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2;
-        row.classList.toggle('drop-before',!after);row.classList.toggle('drop-after',after);
-      });
-      row.addEventListener('dragleave',event=>{if(!row.contains(event.relatedTarget))row.classList.remove('drop-before','drop-after');});
-      row.addEventListener('drop',event=>{
-        row.classList.remove('drop-before','drop-after');if(!dragged || dragged===task || busy)return;event.preventDefault();
-        const from=reviewTasks.indexOf(dragged),to=reviewTasks.indexOf(task);
-        const after=event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2;
-        move(dragged,to+(after?1:0)-(from<to?1:0));dragged=null;
-      });
       const label=document.createElement('label');label.className='plan-check';
       const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.id=`plan-done-${i}`;checkbox.checked=task.done;checkbox.addEventListener('change',changed);
       const span=document.createElement('span');span.textContent=(task.followup?'Follow-up: ':'')+task.text.replace(/^\[If time\] /,'')+(task.earlier?' (from an earlier version of your morning plans)':'');label.append(checkbox,span);
