@@ -43,6 +43,17 @@
 
 .plan-category-title{margin:16px 0 8px;font-size:16px}.task-order{justify-content:flex-end}
 
+.games-list{list-style:none;margin:0 0 24px;padding-top:10px;padding-bottom:10px}
+.games-list li{padding:18px 0}
+.games-list li+li{border-top:1px solid var(--line, #d3dcd4)}
+.game-row{display:flex;gap:16px;justify-content:space-between;align-items:center}
+.game-row>div{min-width:0;overflow-wrap:anywhere}
+.game-row a{font-size:18px;font-weight:600;color:var(--accent, #345b47)}
+.game-row small{display:block;color:var(--muted, #65736d);margin-top:4px}
+.game-row button{flex-shrink:0;font-size:13px}
+.game-form h2{margin:0 0 16px}
+.game-form input{background:var(--field, #fafbf7)}
+
 .task-submit-line{display:flex;align-items:center;gap:16px}.task-submit-line .plan-check{flex:1;min-width:0}.task-submit-line>button{flex-shrink:0}.evening-task[hidden]{display:none}
 
 .completion-burst{position:fixed;inset:0;pointer-events:none;z-index:9999}.completion-burst i{position:absolute;width:8px;height:8px}.task-cooldown{margin:4px 0 14px 32px;font-size:13px}.task-cooldown summary{cursor:pointer}.task-cooldown input,.task-cooldown button{margin:8px 6px 0 0;padding:8px}.task-cooldown input[type=number]{width:75px}.on-cooldown .task-cooldown summary{color:var(--warning, #80714b)}

@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from journal import Journal, Conflict
 from restaurants import Restaurants
 from people import People
+from games import Games
 from oura import OuraStore
 from oura_sync import OuraSync
 from sleep_analysis import analyze as analyze_sleep
@@ -56,6 +57,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
     journal = Journal(vault)
     restaurants = Restaurants(vault)
     people = People(vault)
+    games = Games(vault)
     bjj = BJJLibrary(bjj_root or ROOT / "data" / "bjj-library", vault)
     if Path(database).resolve().is_relative_to(journal.vault):
         raise ValueError("Keep the SQLite database outside your Obsidian vault.")
@@ -143,6 +145,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
             try:
                 if url.path == "/api/people":
                     return self.respond(200, people.read())
+                if url.path == "/api/games":
+                    return self.respond(200, games.read())
                 if url.path == "/api/restaurants":
                     return self.respond(200, restaurants.read())
                 if url.path == "/api/entry":
@@ -203,6 +207,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(303, b'', headers={'Location': f'http://127.0.0.1:{self.server.server_port}/', 'Set-Cookie': 'oura_state=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/api/oura/callback'})
                 assets = {"/people.js": ("people.js", "text/javascript"), "/restaurants.js": ("restaurants.js", "text/javascript"), "/plans.js": ("plans.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
                 assets["/theme.js"] = ("theme.js", "text/javascript")
+                assets["/games.js"] = ("games.js", "text/javascript")
                 assets["/bjj-player.js"] = ("bjj-player.js", "text/javascript")
                 assets["/voice.js"] = ("voice.js", "text/javascript")
                 assets["/bjj.js"] = ("bjj.js", "text/javascript")
@@ -238,7 +243,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(503, {'error': 'Local transcription could not finish. Try recording again.'})
             if not self.allowed() or self.headers.get("Content-Type") != "application/json":
                 return self.respond(403, {"error": "Only same-origin JSON requests are accepted."})
-            if self.path not in ('/api/people', '/api/restaurants', '/api/entry', '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history', '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials'):
+            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry', '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history', '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials'):
                 return self.respond(404, {"error": "Not found"})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -249,6 +254,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     raise ValueError("Expected an entry object.")
                 if self.path == '/api/people':
                     return self.respond(200, people.add(data))
+                if self.path == '/api/games':
+                    return self.respond(200, games.update(data))
                 if self.path == '/api/restaurants':
                     return self.respond(200, restaurants.save(data.get('restaurants'), data.get('revision')))
                 if self.path == '/api/bjj/note':

@@ -66,12 +66,12 @@
   }
   function render(){const list=$('restaurant-list');list.replaceChildren();if(!rows.length)list.append(node('p','No restaurants yet. Add one to start your list.','small'));for(const item of rows)list.append(card(item,true));}
   function navigate(){
-    const page=['restaurants','people','bjj','sleep'].includes(location.hash.slice(1))?location.hash.slice(1):'journal';
-    for(const name of ['journal','restaurants','people','bjj','sleep']){
+    const page=['restaurants','people','bjj','sleep','games'].includes(location.hash.slice(1))?location.hash.slice(1):'journal';
+    for(const name of ['journal','restaurants','people','bjj','sleep','games']){
       $(name+'-page').hidden=name!==page;const link=$('nav-'+name);
       if(name===page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
-    document.title=page==='journal'?'A little room — Journal':page[0].toUpperCase()+page.slice(1)+' — A little room';
+    document.title=page==='journal'?'A little room — Journal':(page==='games'?'Games to play':page[0].toUpperCase()+page.slice(1))+' — A little room';
   }
   window.addEventListener('hashchange',navigate);navigate();
   $('add-restaurant-form').addEventListener('submit',event=>{event.preventDefault();if(!ready || saving)return;

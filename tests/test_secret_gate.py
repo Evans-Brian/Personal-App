@@ -13,7 +13,7 @@ spec.loader.exec_module(gate)
 class SecretGateTests(unittest.TestCase):
     def test_private_paths_are_blocked(self):
         for path in ("config.local.json", ".env", "data/bjj.sqlite3",
-                     "BJJ-Library/work/chapter-summaries.json", "vault/Journal/entry.md",
+                     "BJJ-Library/work/chapter-summaries.json", "vault/Journal/entry.md", "vault/Games/games.json",
                      "media/video.mp4", "ai-secrets.bin"):
             with self.subTest(path=path):
                 self.assertTrue(gate.private_path(path))

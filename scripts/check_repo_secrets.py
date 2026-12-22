@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 PRIVATE_NAMES = {"config.local.json", "private_context.md"}
 PRIVATE_DIRECTORIES = {
     "bjj-library", "media", "transcripts", "index", "work", "models",
-    "journal", "people", "restaurants", "tasks", "backups", "demo-vault", "data",
+    "journal", "people", "restaurants", "tasks", "games", "backups", "demo-vault", "data",
 }
 PRIVATE_SUFFIXES = (
     ".bin", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3",
