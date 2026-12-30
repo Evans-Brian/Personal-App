@@ -19,6 +19,11 @@
     const hours = Math.floor(total / 3600), minutes = Math.floor(total / 60) % 60;
     return [hours && hours+'h', minutes && minutes+'m', total%60 && total%60+'s'].filter(Boolean).join(' ') || '0m';
   };
+  function weekThrough(rows,index) {
+    const start = Date.parse(rows[index].day+'T00:00:00Z') - 6*86400000;
+    return rows.slice(Math.max(index-6,0),index+1)
+      .filter(value => Date.parse(value.day+'T00:00:00Z') >= start);
+  }
   function weightSeries(readings) {
     // Use one value per day so multiple weigh-ins don't give that day extra weight.
     const daily = new Map();
@@ -27,9 +32,7 @@
     }
     const rows = [...daily].map(([day,kg]) => ({day,kg}));
     return rows.map((row,index) => {
-      const start = Date.parse(row.day+'T00:00:00Z') - 6*86400000;
-      const week = rows.slice(Math.max(index-6,0), index+1)
-        .filter(value => Date.parse(value.day+'T00:00:00Z') >= start);
+      const week = weekThrough(rows,index);
       return {...row,average:mean(week.map(value => value.kg)),count:week.length};
     });
   }
@@ -201,10 +204,27 @@
   }
 
   let exports = [], screenRequest = 0, categoryNames = [], category = '', showAllCategories = false;
+  let visibleStart = '';
+  const screenFocus = {key:'filtered',average:false};
   const screenRange = rangeForm('screen-time','30',loadScreen);
   const device = $('screen-time-device'), dayChoice = $('screen-time-day');
   const compactTime = seconds => duration(seconds < 60 ? seconds : Math.round(seconds/60)*60);
   const share = (value,total) => total ? (100*value/total).toFixed(1)+'%' : '0%';
+  const visibleDays = () => exports.filter(day => day.device===device.value && day.day>=visibleStart);
+
+  function activitySeries(history,name) {
+    const daily = history.map(day => {
+      const filtered = day.apps.reduce((sum,app) => sum+(app.category===name ? app.seconds : 0),0);
+      return {...day,filtered,remaining:Math.max(0,day.seconds-filtered)};
+    });
+    return daily.map((row,index) => {
+      const week = weekThrough(daily,index);
+      return {...row,averageCount:week.length,
+        totalAverage:mean(week.map(day => day.seconds)),
+        filteredAverage:mean(week.map(day => day.filtered)),
+        remainingAverage:mean(week.map(day => day.remaining))};
+    });
+  }
 
   function categoryTotals(apps) {
     const totals = new Map();
@@ -219,6 +239,7 @@
   }
   function selectCategory(name) {
     category = name===category ? '' : name;
+    screenFocus.key = 'filtered';
     dayChoice.value = 'all';
     renderScreen();
   }
@@ -283,7 +304,7 @@
     }
   }
   function renderApps() {
-    const days = exports.filter(day => day.device===device.value && (dayChoice.value==='all' || day.day===dayChoice.value));
+    const days = visibleDays().filter(day => dayChoice.value==='all' || day.day===dayChoice.value);
     const apps = appTotals(days).filter(app => !category || app.category===category);
     const total = apps.reduce((sum,app) => sum+app.seconds,0);
     $('screen-time-app-title').textContent = category ? category+' by app' : 'Time by app';
@@ -301,32 +322,40 @@
     }
   }
   function renderScreen() {
-    const days = exports.filter(day => day.device===device.value);
+    const days = visibleDays();
     $('screen-time-results').hidden = !days.length;
     $('screen-time-empty').hidden = Boolean(days.length);
     if (!days.length) return;
     const latest = days.at(-1);
     const total = days.reduce((sum,day) => sum+day.seconds,0);
     const groups = categoryTotals(appTotals(days));
-    if (!groups.some(([name]) => name===category)) category = '';
-    const [top,seconds] = groups.find(([name]) => name===category) || groups[0] || ['—',0];
-    for (const day of days) {
-      day.filtered = day.apps.reduce((sum,app) => sum+(app.category===category ? app.seconds : 0),0);
+    if (category && !groups.some(([name]) => name===category)) {
+      category = '';
+      screenFocus.key = 'filtered';
     }
+    const [top,seconds] = groups.find(([name]) => name===category) || groups[0] || ['—',0];
     overview('screen-time',[
       ['Latest day',duration(latest.seconds),dayLabel(latest.day)],
       ['Daily average',duration(total/days.length),days.length+' recorded '+(days.length===1 ? 'day' : 'days')],
       [top,compactTime(seconds/days.length)+' / day',share(seconds,total)+' of reported time']
     ]);
     renderCategories(groups,total);
-    renderWeek(days);
-    const lines = [{key:'seconds',name:'All activity',color:'var(--chart-asleep, #355977)'}];
-    if (category) lines.push({key:'filtered',name:category,color:'var(--chart-wake, #345b47)'});
-    const title = category ? category+' by day' : 'App time by day';
+    const name = category || 'Social media';
+    const history = exports.filter(day => day.device===device.value);
+    const trend = activitySeries(history,name).filter(day => day.day>=visibleStart);
+    renderWeek(trend);
+    const lines = [
+      {key:'seconds',name:'All activity',color:'var(--chart-asleep, #355977)',averageKey:'totalAverage'},
+      {key:'filtered',name,color:'var(--chart-wake, #345b47)',averageKey:'filteredAverage'}
+    ];
+    if (name==='Social media') {
+      lines.push({key:'remaining',name:'Non-social media',color:'var(--chart-rem, #585bb6)',averageKey:'remainingAverage'});
+    }
+    const title = name+' by day';
     $('screen-time-chart-title').textContent = title;
-    chart($('screen-time-chart'),days,lines,{
-      label:title,format:duration,fitWidth:true,axisFormat:compactTime,
-      caption:'Totals add the durations reported for apps and websites. Missing days leave gaps and are excluded from the average.'
+    chart($('screen-time-chart'),trend,lines,{
+      label:title,format:duration,fitWidth:true,axisFormat:compactTime,focus:screenFocus,
+      caption:'The 7-day average follows the highlighted line and uses recorded days in the week ending on each date.'
     });
     const selected = dayChoice.value;
     dayChoice.replaceChildren(new Option('All days in view','all'));
@@ -336,10 +365,15 @@
   }
   async function loadScreen() {
     const id = ++screenRequest;
-    const dates = new URLSearchParams({start:screenRange.start.value,end:screenRange.end.value});
+    const start = screenRange.start.value;
+    // Include the six preceding days for the first visible average only.
+    const lookback = new Date(start+'T12:00:00');
+    lookback.setDate(lookback.getDate()-6);
+    const dates = new URLSearchParams({start:dayKey(lookback),end:screenRange.end.value});
     try {
       const result = await api('/api/screen-time?'+dates);
       if (id!==screenRequest) return;
+      visibleStart = start;
       const previous = device.value;
       device.replaceChildren(...result.devices.map(name => new Option(name,name)));
       if (result.devices.includes(previous)) device.value = previous;

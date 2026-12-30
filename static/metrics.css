@@ -24,6 +24,37 @@
 .metrics-page .sleep-chart-caption { font-size: 12px; }
 .metrics-page .sleep-chart-readout { font-size: 14px; }
 .metrics-page .sleep-chart-tools button { min-height: 36px; font-size: 13px; }
+.trend-controls {
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+.trend-controls button[data-series], .trend-controls .sleep-chart-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.trend-controls button[data-series]::before {
+  content: '';
+  width: 17px;
+  border-top: 3px solid var(--color);
+}
+.trend-controls button[data-series="average"]::before { border-top-style: dashed; }
+.trend-controls button[data-series][aria-pressed="true"] {
+  border-color: var(--color);
+  font-weight: 600;
+}
+.trend-controls .sleep-chart-tools { margin: 0 0 0 auto; }
+.sleep-chart-readout .trend-focused { font-weight: 650; }
+.sleep-chart-readout span.trend-average::before {
+  width: 16px;
+  height: 0;
+  background: transparent;
+  border-top: 3px dashed var(--color);
+}
 .metrics-page .sleep-table { font-size: 14px; }
 .metrics-page .sleep-table th:last-child, .metrics-page .sleep-table td:last-child {
   text-align: right;
@@ -138,6 +169,10 @@
   .metrics-page .sleep-overview div:last-child { grid-column: 1 / -1; }
   .metrics-page .sleep-svg text { font-size: 12px; }
   .metrics-page .sleep-svg path { stroke-width: 1.6; }
+  .trend-controls button[data-series], .trend-controls .sleep-chart-tools button {
+    min-height: 44px;
+    padding-inline: 9px;
+  }
   .metrics-page .sleep-controls input { width: 100%; }
   .metrics-page .sleep-night-heading { gap: 6px; }
   .metrics-page .sleep-night-heading label { width: 100%; }
