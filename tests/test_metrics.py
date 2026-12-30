@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import http.client
 import json
@@ -11,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from app import make_server
 from oura import OuraStore
+from screen_time import ScreenTimeStore
 from withings import MEASURE, TOKEN, WithingsSync, daily_sync_due
 
 
@@ -198,3 +200,32 @@ class ScreenTimeTests(unittest.TestCase):
                 self.assertEqual(len(days), 1)
                 self.assertEqual({app['name']: app['seconds'] for app in days[0]['apps']},
                                  {'Example': 13440, 'Reader (Pro)': 660, 'example.org': 3780, 'Timer': 27})
+
+    def test_ordered_backfill_skips_identical_sends_and_ends_automatically(self):
+        first, second, last = '2026-01-02', '2026-01-03', '2026-01-04'
+        data = {'device': 'iPhone', 'date': 'yesterday', 'activity': 'Books (20m)\nReader (13m)'}
+        self.request(dict(data, date=last))  # An older misdated export must not consume the first day.
+        store = ScreenTimeStore(self.server.oura_sync.store)
+        store.start_backfill('iPhone', first, last)
+        self.assertEqual(self.request()[1]['days'], [])
+        self.assertFalse(self.request(dict(data, test=True))[1]['saved'])
+        self.assertEqual(self.request()[1]['backfills'][0]['next_date'], first)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(self.request, [data, data]))
+        self.assertEqual([status for status, _ in results], [200, 200])
+        self.assertEqual({item['date'] for _, item in results}, {first})
+        self.assertEqual(sum(item['duplicate'] for _, item in results), 1)
+        self.assertEqual(self.request(dict(data, activity='Missing time'))[0], 400)
+        self.assertEqual(self.request(dict(data, device='Tablet', date=last))[1]['date'], last)
+        self.assertEqual(self.request(dict(data, activity='Books (21m)'))[1]['date'], second)
+        repeat = self.request(dict(data, activity='Reader (13m), Books (20m)'))[1]
+        self.assertTrue(repeat['duplicate'])
+        self.assertEqual((repeat['date'], repeat['next_date']), (first, last))
+        self.assertEqual(self.request()[1]['backfills'][0]['next_date'], last)
+        final = self.request(dict(data, activity='Books (23m)'))[1]
+        self.assertEqual(final['date'], last)
+        self.assertTrue(final['backfill_complete'])
+        self.assertEqual(self.request()[1]['backfills'], [])
+        self.assertEqual([row['day'] for row in self.request()[1]['days'] if row['device']=='iPhone'],
+                         [first, second, last])
+        self.assertEqual(self.request(dict(data, date='2026-01-05'))[1]['date'], '2026-01-05')

@@ -249,12 +249,17 @@
       device.replaceChildren(...result.devices.map(name => new Option(name,name)));
       if (result.devices.includes(previous)) device.value = previous;
       $('screen-time-device-label').hidden = result.devices.length<2;
-      $('screen-time-data').hidden = !result.devices.length;
-      if (!result.devices.length) $('screen-time-setup').open = true;
+      const backfill = result.backfills?.find(item => item.device.toLowerCase() === device.value.toLowerCase())
+        || result.backfills?.[0];
+      $('screen-time-data').hidden = !result.devices.length || (backfill && !result.days.length);
+      if (!result.devices.length && !backfill) $('screen-time-setup').open = true;
       $('screen-time-endpoint').textContent = result.endpoint || 'Set up private Tailscale access to receive exports.';
       $('screen-time-test').disabled = !result.endpoint || location.origin!==new URL(result.endpoint).origin;
       $('screen-time-test').title = $('screen-time-test').disabled ? 'Open the app over Tailscale to test.' : '';
-      message('screen-time',result.last_import ? 'Last import '+localTime(result.last_import) : 'Waiting for your first iPhone export.');
+      const status = backfill
+        ? `Backfill for ${backfill.device} · Send ${dayLabel(backfill.next_date)} next · Ends ${dayLabel(backfill.end)}`
+        : result.last_import ? 'Last import '+localTime(result.last_import) : 'Waiting for your first iPhone export.';
+      message('screen-time',status);
       exports = result.days.map(day => ({...day,seconds:day.apps.reduce((sum,app) => sum+app.seconds,0)}));
       renderScreen();
     } catch (error) {

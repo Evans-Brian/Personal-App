@@ -103,12 +103,21 @@ class ScreenTimeStore:
             db.execute('''CREATE TABLE IF NOT EXISTS screen_time (
                 day TEXT NOT NULL, device TEXT NOT NULL COLLATE NOCASE,
                 apps_json TEXT NOT NULL, imported_at TEXT NOT NULL, PRIMARY KEY(day,device))''')
+            db.execute('''CREATE TABLE IF NOT EXISTS screen_time_backfill (
+                device TEXT PRIMARY KEY COLLATE NOCASE, first_day TEXT NOT NULL,
+                last_day TEXT NOT NULL, next_day TEXT NOT NULL)''')
+
+    def start_backfill(self, device, first_day, last_day):
+        """Activate an ordered, finite import for one device from the local host."""
+        device = label(device, 'device')
+        first_day, last_day = calendar_day(first_day), calendar_day(last_day)
+        if first_day > last_day or last_day >= date.today().isoformat():
+            raise ValueError('Choose a range of completed days in ascending order.')
+        with self.store.connect() as db:
+            db.execute('''INSERT INTO screen_time_backfill(device,first_day,last_day,next_day)
+                VALUES(?,?,?,?)''', (device, first_day, last_day, first_day))
 
     def save(self, data):
-        day = data.get('date')
-        if day == 'yesterday':
-            day = (date.today() - timedelta(days=1)).isoformat()
-        day = calendar_day(day)
         device = label(data.get('device'), 'device')
         if ('apps' in data) == ('activity' in data):
             raise ValueError('Provide either an apps array or Activity text.')
@@ -116,16 +125,42 @@ class ScreenTimeStore:
         test = data.get('test', False)
         if not isinstance(test, bool):
             raise ValueError('Use a Boolean for test.')
-        if not test:
-            # Each export is a complete day. Replace the snapshot as one transaction.
-            with self.store.connect() as db:
+        total = sum(app['seconds'] for app in apps)
+        result = {'ok': True, 'saved': not test, 'device': device,
+                  'app_count': len(apps), 'total_minutes': round(total / 60, 3)}
+        with self.store.connect() as db:
+            # Serialize date assignment, duplicate detection and the write across concurrent requests.
+            db.execute('BEGIN' if test else 'BEGIN IMMEDIATE')
+            backfill = db.execute('''SELECT first_day,last_day,next_day FROM screen_time_backfill
+                WHERE device=?''', (device,)).fetchone()
+            if backfill:
+                first, last, day = backfill
+                # Only compare confirmed days in this batch. A previous export may have used the wrong date.
+                for previous, payload in db.execute('''SELECT day,apps_json FROM screen_time
+                        WHERE device=? AND day>=? AND day<?''', (device, first, day)):
+                    if json.loads(payload) == apps:
+                        return {**result, 'date': previous, 'duplicate': True, 'next_date': day}
+                result.update(duplicate=False, next_date=day)
+            else:
+                day = data.get('date')
+                if day == 'yesterday':
+                    day = (date.today() - timedelta(days=1)).isoformat()
+                day = calendar_day(day)
+            result['date'] = day
+            if not test:
                 db.execute('''INSERT INTO screen_time(day,device,apps_json,imported_at) VALUES(?,?,?,?)
                     ON CONFLICT(day,device) DO UPDATE SET apps_json=excluded.apps_json,
-                    imported_at=excluded.imported_at''',
+                    imported_at=excluded.imported_at WHERE screen_time.apps_json<>excluded.apps_json''',
                     (day, device, json.dumps(apps), datetime.now(timezone.utc).isoformat()))
-        total = sum(app['seconds'] for app in apps)
-        return {'ok': True, 'saved': not test, 'date': day, 'device': device,
-                'app_count': len(apps), 'total_minutes': round(total / 60, 3)}
+                if backfill:
+                    if day == last:
+                        db.execute('DELETE FROM screen_time_backfill WHERE device=?', (device,))
+                        result.update(next_date=None, backfill_complete=True)
+                    else:
+                        next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+                        db.execute('UPDATE screen_time_backfill SET next_day=? WHERE device=?', (next_day, device))
+                        result['next_date'] = next_day
+        return result
 
     def read(self, start=None, end=None):
         start = calendar_day(start) if start else '0001-01-01'
@@ -136,6 +171,12 @@ class ScreenTimeStore:
             db.execute('BEGIN')  # Read the device list and daily snapshots at the same point in time.
             devices = [name for name, in db.execute('SELECT DISTINCT device FROM screen_time ORDER BY device')]
             last_import = db.execute('SELECT MAX(imported_at) FROM screen_time').fetchone()[0]
+            backfills = [{'device': device, 'start': first, 'end': last, 'next_date': next_day}
+                         for device, first, last, next_day in db.execute(
+                             'SELECT device, first_day, last_day, next_day FROM screen_time_backfill')]
             days = [{'day': day, 'device': device, 'apps': json.loads(apps)} for day, device, apps in db.execute(
-                'SELECT day,device,apps_json FROM screen_time WHERE day BETWEEN ? AND ? ORDER BY day', (start, end))]
-        return {'devices': devices, 'last_import': last_import, 'days': days}
+                '''SELECT day,device,apps_json FROM screen_time AS s WHERE day BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM screen_time_backfill AS b
+                    WHERE b.device=s.device AND s.day BETWEEN b.next_day AND b.last_day)
+                ORDER BY day''', (start, end))]
+        return {'devices': devices, 'last_import': last_import, 'days': days, 'backfills': backfills}
