@@ -16,6 +16,18 @@ from secrets_store import SecretStore
 AUTHORIZE = 'https://account.withings.com/oauth2_user/authorize2'
 TOKEN = 'https://wbsapi.withings.net/v2/oauth2'
 MEASURE = 'https://wbsapi.withings.net/measure'
+DAILY_SYNC_HOUR = 11
+
+
+def daily_sync_due(saved, now):
+    """Use the host's local calendar and the previous successful UTC timestamp."""
+    if not saved.get('refresh_token') or now.hour < DAILY_SYNC_HOUR:
+        return False
+    if saved.get('last_scheduled_day') == now.date().isoformat():
+        return False
+    scheduled = now.replace(hour=DAILY_SYNC_HOUR, minute=0, second=0, microsecond=0)
+    last_sync = saved.get('last_sync')
+    return not last_sync or datetime.fromisoformat(last_sync) < scheduled
 
 
 class WithingsError(ValueError):
@@ -74,7 +86,6 @@ class WithingsSync:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.pending = None
-        self.last_attempt = 0
         self.syncing = False
         self.error = None
         with store.connect() as db:
@@ -86,7 +97,7 @@ class WithingsSync:
         saved = self.secrets.read()
         return {'configured': bool(saved.get('client_id')), 'connected': bool(saved.get('refresh_token')),
                 'last_sync': saved.get('last_sync'), 'syncing': self.syncing, 'error': self.error,
-                'redirect_uri': self.redirect_uri}
+                'redirect_uri': self.redirect_uri, 'daily_sync_hour': DAILY_SYNC_HOUR}
 
     def readings(self):
         with self.store.connect() as db:
@@ -198,17 +209,22 @@ class WithingsSync:
         saved['last_sync'] = datetime.now(timezone.utc).isoformat()
         self.secrets.write(saved)
 
-    def start_sync(self):
+    def start_sync(self, *, scheduled_at=None):
         if not self.lock.acquire(blocking=False):
             return False
-        self.syncing = True
-        self.last_attempt = time.monotonic()
 
         def run():
             try:
                 saved = self.secrets.read()
+                if scheduled_at is not None:
+                    if not daily_sync_due(saved, scheduled_at):
+                        return
+                    # Claim the day before the network request, including across restarts after a failure.
+                    saved['last_scheduled_day'] = scheduled_at.date().isoformat()
+                    self.secrets.write(saved)
                 if not saved.get('refresh_token'):
                     raise ValueError('Connect Withings on this PC first.')
+                self.syncing = True
                 self.import_weights(saved)
                 self.error = None
             except (WithingsError, OSError) as exc:
@@ -219,15 +235,18 @@ class WithingsSync:
                 self.syncing = False
                 self.lock.release()
 
-        threading.Thread(target=run, daemon=True).start()
+        if scheduled_at is None:
+            self.syncing = True
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            run()  # The daily worker is already a background thread.
         return True
 
     def start_worker(self):
         def run():
+            checked_day = None
             while not self.stop.wait(30):
-                try:
-                    if self.status()['connected'] and (not self.last_attempt or time.monotonic() - self.last_attempt >= 3600):
-                        self.start_sync()
-                except (ValueError, OSError):
-                    self.error = 'Could not open your Withings connection settings.'
+                now = datetime.now().astimezone()
+                if now.hour >= DAILY_SYNC_HOUR and checked_day != now.date() and self.start_sync(scheduled_at=now):
+                    checked_day = now.date()
         threading.Thread(target=run, daemon=True).start()

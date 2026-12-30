@@ -162,7 +162,9 @@
       $('weight-data').hidden = !status.connected && !weights.length;
       const summary = status.connected ? (status.last_sync ? 'Withings synced '+localTime(status.last_sync) :
         'Withings connected. Waiting for the first sync.') : 'Withings disconnected.';
-      message('weight',status.error || (status.syncing ? 'Importing Withings readings…' : summary),Boolean(status.error));
+      const schedule = status.connected && Number.isInteger(status.daily_sync_hour)
+        ? ` · Daily sync at ${status.daily_sync_hour} a.m. (PC time)` : '';
+      message('weight',status.error || (status.syncing ? 'Importing Withings readings…' : summary+schedule),Boolean(status.error));
       renderWeight();
       if (status.syncing && location.hash==='#weight') weightTimer = setTimeout(loadWeight,1500);
     } catch (error) {

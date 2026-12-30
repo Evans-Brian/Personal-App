@@ -1,3 +1,4 @@
+from datetime import datetime
 import http.client
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from app import make_server
 from oura import OuraStore
-from withings import MEASURE, TOKEN, WithingsSync
+from withings import MEASURE, TOKEN, WithingsSync, daily_sync_due
 
 
 class WithingsTests(unittest.TestCase):
@@ -22,6 +23,31 @@ class WithingsTests(unittest.TestCase):
         self.credentials = {}
         self.sync.secrets.read = lambda: self.credentials.copy()
         self.sync.secrets.write = lambda data: setattr(self, 'credentials', data.copy())
+
+    def test_daily_sync_respects_local_11am_and_previous_success(self):
+        before = datetime.fromisoformat('2026-03-08T10:59:59-04:00')
+        at_eleven = datetime.fromisoformat('2026-03-08T11:00:00-04:00')
+        self.assertFalse(daily_sync_due({}, at_eleven))
+        self.credentials.update(refresh_token='refresh', last_sync='2026-03-07T16:00:00+00:00')
+        self.assertFalse(daily_sync_due(self.credentials, before))
+        self.assertTrue(daily_sync_due(self.credentials, at_eleven))
+        self.credentials['last_sync'] = '2026-03-08T15:00:00+00:00'
+        self.assertFalse(daily_sync_due(self.credentials, at_eleven.replace(hour=16)))
+        self.assertEqual(self.sync.status()['daily_sync_hour'], 11)
+
+    def test_missed_run_catches_up_once_even_after_restart(self):
+        self.credentials.update(refresh_token='refresh')
+        afternoon = datetime.fromisoformat('2026-01-02T14:00:00-05:00')
+        with patch.object(self.sync, 'import_weights', side_effect=OSError('Offline')) as fetch:
+            self.sync.start_sync(scheduled_at=afternoon)
+            fetch.assert_called_once()
+        restarted = WithingsSync(self.sync.store, self.sync.secrets.path, 8765)
+        restarted.secrets = self.sync.secrets
+        with patch.object(restarted, 'import_weights') as fetch:
+            restarted.start_sync(scheduled_at=afternoon.replace(hour=17))
+            fetch.assert_not_called()
+            restarted.start_sync(scheduled_at=afternoon.replace(day=3, hour=11))
+            fetch.assert_called_once()
 
     @patch('withings.request_body')
     def test_sign_in_requires_state_and_cookie_and_cannot_switch_accounts(self, request):
