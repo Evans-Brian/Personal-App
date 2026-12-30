@@ -160,3 +160,15 @@ class ScreenTimeTests(unittest.TestCase):
         self.assertIn('blue Text', self.request(dict(data, activity='Text'))[1]['error'])
         self.assertIn('entry 2', self.request(dict(data, activity='Reading\n3 sec\nIncomplete'))[1]['error'])
         self.assertEqual(self.request()[1]['days'][0]['apps'], saved)
+
+    def test_shortcuts_display_names_with_parenthesized_durations(self):
+        entries = ['Example (3h 44m)', 'Reader (Pro) (11m)', 'example.org (1h 3m)', 'Timer (27s)']
+        for activity in ['\n'.join(entries), ', '.join(entries), entries, json.dumps(entries)]:
+            with self.subTest(activity=activity):
+                status, result = self.request({'date': 'yesterday', 'device': 'iPhone', 'activity': activity})
+                self.assertEqual(status, 200)
+                self.assertEqual(result['total_minutes'], 298.45)
+                days = self.request()[1]['days']
+                self.assertEqual(len(days), 1)
+                self.assertEqual({app['name']: app['seconds'] for app in days[0]['apps']},
+                                 {'Example': 13440, 'Reader (Pro)': 660, 'example.org': 3780, 'Timer': 27})

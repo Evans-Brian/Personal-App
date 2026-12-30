@@ -19,14 +19,16 @@ def calendar_day(value):
 # Shortcuts can use grouped seconds (1,234.56 sec) as well as ungrouped or space-separated numbers.
 NUMBER = r'(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?|\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)'
 PART = rf'({NUMBER})\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b\.?'
+DURATION = rf'(?:{PART}(?:(?:[ \t]*,[ \t]*|[ \t]+){PART}){{0,2}}|\d{{1,2}}:[0-5]\d:[0-5]\d)'
 ENTRY = re.compile(
     r'(?P<name>[^\r\n]{1,512}?)(?:[ \t]*[:–—-]\s*|\s+)'
-    rf'(?P<duration>{PART}(?:(?:[ \t]*,[ \t]*|[ \t]+){PART}){{0,2}}|\d{{1,2}}:[0-5]\d:[0-5]\d)'
+    rf'(?P<duration>\([ \t]*{DURATION}[ \t]*\)|{DURATION})'
     r'[ \t]*(?:[,;\r\n]\s*|$)', re.IGNORECASE)
 UNITS = {'h': 3600, 'm': 60, 's': 1}
 
 
 def duration_seconds(duration):
+    duration = duration.strip('() \t')
     if ':' in duration:
         hours, minutes, seconds = map(int, duration.split(':'))
         return hours * 3600 + minutes * 60 + seconds
@@ -40,14 +42,19 @@ def duration_seconds(duration):
 
 
 def parse_activity(text):
-    """Accept Shortcuts text such as 'App (com.example.app)\n65.5 sec' or 'App: 1 hr 5 min'."""
+    """Read the Shortcuts display list or its detailed seconds export."""
+    if isinstance(text, list) and all(isinstance(item, str) for item in text):
+        text = '\n'.join(text)
     if not isinstance(text, str) or not text.strip():
         raise ValueError('Activity is empty. Check Screen Time access and select Apps on your iPhone.')
     text = text.strip()
     if text.casefold() in ('activity', 'text'):
         raise ValueError('Select the blue Text variable from Get text from Activity for the activity field.')
     if text.startswith('[') and text.endswith(']'):
-        return json.loads(text)
+        items = json.loads(text)
+        if not all(isinstance(item, str) for item in items):
+            return items
+        text = '\n'.join(items)
     apps = []
     position = 0
     while position < len(text):
