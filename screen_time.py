@@ -5,6 +5,56 @@ import math
 import re
 
 
+# General defaults. Individual choices, including private site names, stay in the local database.
+APP_GROUPS = {
+    'Social media': ('X', 'Twitter', 'Instagram', 'Facebook', 'Reddit', 'Snapchat', 'Threads', 'TikTok',
+                     'LinkedIn', 'Bluesky', 'Pinterest', 'Tumblr', 'Mastodon', 'x.com', 'twitter.com',
+                     'instagram.com', 'facebook.com', 'reddit.com', 'tiktok.com', 'linkedin.com',
+                     'threads.net', 'bsky.app', 'pinterest.com', 'snapchat.com'),
+    'Communication': ('Messages', 'Phone', 'Mail', 'Gmail', 'FaceTime', 'InCallService', 'WhatsApp',
+                      'Messenger', 'Telegram', 'Signal', 'Discord', 'Slack', 'Zoom', 'Teams', 'Outlook',
+                      'WhatsApp Messenger', 'mail.google.com', 't.me', 'discord.com', 'web.whatsapp.com'),
+    'Work & learning': ('ChatGPT', 'Claude', 'Gemini', 'Calendar', 'Notes', 'Reminders', 'Todoist',
+                        'Google Drive', 'Google Docs', 'Notion', 'Duolingo', 'Khan Academy', 'Microsoft Word',
+                        'chatgpt.com', 'claude.ai', 'gemini.google.com', 'github.com', 'docs.google.com',
+                        'drive.google.com', 'notion.so', 'wikipedia.org', 'Wikipedia'),
+    'Web & search': ('Safari', 'Chrome', 'Firefox', 'Web', 'Google', 'Google Chrome', 'Edge', 'Brave',
+                     'DuckDuckGo', 'Opera', 'Arc', 'google.com', 'bing.com', 'duckduckgo.com'),
+    'Private browsing': ('Firefox Focus', 'Firefox Klar'),
+    'Entertainment': ('YouTube', 'YouTube Music', 'Spotify', 'Music', 'Podcasts', 'Netflix', 'Prime Video',
+                      'Hulu', 'Disney+', 'Apple TV', 'TV', 'Books', 'Kindle', 'Twitch', 'youtube.com',
+                      'youtu.be', 'netflix.com', 'twitch.tv', 'spotify.com', 'disneyplus.com'),
+    'Games': ('Chess', 'Chess.com', 'Wordle', 'Roblox', 'Minecraft', 'Pokémon GO', 'Candy Crush Saga',
+              'lichess.org', 'roblox.com', 'geoguessr.com', 'gamecenter'),
+    'News & sports': ('News', 'ESPN', 'CNN', 'NBC News', 'WSJ', 'FOX News', 'NPR', 'CNBC', 'Apple News',
+                      'The New York Times', 'BBC News', 'espn.com', 'npr.org', 'nytimes.com', 'wsj.com',
+                      'bbc.com', 'cnn.com', 'news.google.com', 'substack.com'),
+    'Health & fitness': ('Health', 'Fitness', 'Workout', 'Oura', 'Withings', 'Fitbit', 'Strava', 'Garmin Connect',
+                         'MyFitnessPal', 'Apple Health', 'Headspace', 'Calm', 'Peloton', 'strava.com'),
+    'Shopping & food': ('Amazon', 'Instacart', 'DoorDash', 'Uber Eats', 'Grubhub', 'Yelp', 'Target',
+                        'Walmart', 'Shop', 'Etsy', 'eBay', 'amazon.com', 'doordash.com', 'etsy.com', 'ebay.com'),
+    'Travel & maps': ('Maps', 'Google Maps', 'Waze', 'Uber', 'Lyft', 'ParkMobile', 'Airbnb', 'Transit',
+                      'maps.google.com', 'airbnb.com', 'booking.com', 'expedia.com'),
+    'Finance': ('Wallet', 'Venmo', 'PayPal', 'Capital One', 'Chase', 'Cash App', 'Coinbase', 'Bank of America',
+                'Yahoo Finance', 'Fidelity', 'crypto.com', 'paypal.com', 'venmo.com', 'finance.yahoo.com'),
+    'Utilities': ('Settings', 'Camera', 'Photos', 'Clock', 'Calculator', 'Files', 'Weather', 'App Store', 'Home',
+                  'Find My', 'Remote', 'Shortcuts', 'Authenticator', 'Tailscale', 'NordVPN', 'System Settings',
+                  'User Authentication', 'SoftwareUpdateUIService', 'AuthenticationServicesUI', 'ScreenTimeUnlock'),
+    'Other': (),
+}
+APP_CATEGORIES = {name.casefold(): category for category, names in APP_GROUPS.items() for name in names}
+
+
+def default_category(name):
+    # App Store subtitles follow a colon. A site can arrive as a subdomain.
+    key = name.partition(':')[0].strip().casefold()
+    while key:
+        if key in APP_CATEGORIES:
+            return APP_CATEGORIES[key]
+        key = key.partition('.')[2]
+    return 'Web & search' if re.fullmatch(r'(?:[\w-]+\.)+[a-z]{2,}', name, re.I) else 'Other'
+
+
 def calendar_day(value):
     if isinstance(value, str):
         try:
@@ -106,6 +156,17 @@ class ScreenTimeStore:
             db.execute('''CREATE TABLE IF NOT EXISTS screen_time_backfill (
                 device TEXT PRIMARY KEY COLLATE NOCASE, first_day TEXT NOT NULL,
                 last_day TEXT NOT NULL, next_day TEXT NOT NULL)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS screen_time_categories (
+                name TEXT PRIMARY KEY, category TEXT NOT NULL)''')
+
+    def set_category(self, name, category):
+        name = label(name, 'app')
+        if not isinstance(category, str) or category not in APP_GROUPS:
+            raise ValueError('Choose one of the available categories.')
+        with self.store.connect() as db:
+            db.execute('''INSERT INTO screen_time_categories(name,category) VALUES(?,?)
+                ON CONFLICT(name) DO UPDATE SET category=excluded.category''', (name.casefold(), category))
+        return {'name': name, 'category': category}
 
     def start_backfill(self, device, first_day, last_day):
         """Activate an ordered, finite import for one device from the local host."""
@@ -179,4 +240,8 @@ class ScreenTimeStore:
                 AND NOT EXISTS (SELECT 1 FROM screen_time_backfill AS b
                     WHERE b.device=s.device AND s.day BETWEEN b.next_day AND b.last_day)
                 ORDER BY day''', (start, end))]
-        return {'devices': devices, 'last_import': last_import, 'days': days, 'backfills': backfills}
+            overrides = dict(db.execute('SELECT name,category FROM screen_time_categories'))
+        names = {app['name'] for day in days for app in day['apps']}
+        categories = {name: overrides.get(name.casefold(), default_category(name)) for name in names}
+        return {'devices': devices, 'last_import': last_import, 'days': days, 'backfills': backfills,
+                'categories': list(APP_GROUPS), 'app_categories': categories}

@@ -56,18 +56,75 @@
 }
 .metrics-fields dt { font-family: monospace; }
 .metrics-fields dd { margin: 0; }
+.screen-comparison {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 18px;
+  margin: 20px 0;
+}
+.screen-comparison .sleep-surface { min-width: 0; margin: 0; padding: 20px; }
+.screen-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.screen-heading h2, .screen-comparison h2 { margin: 0; font-size: 22px; }
+.screen-comparison .small { margin: 8px 0 14px; }
+.screen-heading button, #screen-time-more { font-size: 13px; padding: 8px 10px; }
+#screen-time-categories button, #screen-time-week > div {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 6px 12px;
+  text-align: left;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  padding: 9px 8px;
+}
+#screen-time-categories button { border-color: transparent; }
+#screen-time-categories button:hover { background: var(--surface-soft, #f0f5ee); }
+#screen-time-categories button[aria-pressed=true] {
+  border-color: var(--edge, #829b87);
+  background: var(--selected, #e5ede5);
+}
+#screen-time-categories button span:nth-child(3), #screen-time-week small {
+  font-size: 12px;
+  color: var(--muted, #65736d);
+}
+#screen-time-categories button span:nth-child(3) { min-width: 44px; text-align: right; }
+#screen-time-week > div { grid-template-columns: auto 1fr auto; padding-inline: 0; }
+#screen-time-week > div > span:first-child { min-width: 32px; }
+#screen-time-categories span[aria-hidden], #screen-time-week span[aria-hidden] {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--chart-wake, #345b47);
+}
+#screen-time-week span[aria-hidden] { background: var(--chart-asleep, #355977); }
+#screen-time-more { margin-top: 10px; }
 #screen-time-apps { padding: 0; list-style: none; }
 #screen-time-apps li {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
   align-items: baseline;
-  gap: 6px 12px;
+  gap: 8px 12px;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 #screen-time-apps strong { font-variant-numeric: tabular-nums; }
+#screen-time-apps select {
+  grid-row: 2;
+  grid-column: 1;
+  justify-self: start;
+  border: 1px solid var(--line, #d5ded9);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 5px 8px;
+  max-width: 100%;
+}
 #screen-time-apps span[aria-hidden] {
   grid-column: 1 / -1;
+  grid-row: 3;
   height: 6px;
   background: var(--chart-asleep, #355977);
   border-radius: 4px;
@@ -86,4 +143,8 @@
   .metrics-page .sleep-night-heading label { width: 100%; }
   .metrics-page ol { font-size: 15px; }
   .metrics-copy button { flex: 1 1 auto; }
+  .screen-comparison { grid-template-columns: 1fr; gap: 16px; }
+  .screen-comparison .sleep-surface { padding: 16px; }
+  #screen-time-categories button, #screen-time-week > div { gap: 6px 8px; }
+  #screen-time-apps select { min-height: 40px; font-size: 16px; }
 }

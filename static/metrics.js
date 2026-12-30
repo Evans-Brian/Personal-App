@@ -38,7 +38,7 @@
     for (const day of days) {
       for (const app of day.apps) {
         const key = app.name.toLowerCase();
-        if (!totals.has(key)) totals.set(key,{name:app.name,seconds:0});
+        if (!totals.has(key)) totals.set(key,{name:app.name,category:app.category,seconds:0});
         totals.get(key).seconds += app.seconds;
       }
     }
@@ -200,21 +200,103 @@
     };
   }
 
-  let exports = [], screenRequest = 0;
+  let exports = [], screenRequest = 0, categoryNames = [], category = '', showAllCategories = false;
   const screenRange = rangeForm('screen-time','30',loadScreen);
   const device = $('screen-time-device'), dayChoice = $('screen-time-day');
+  const compactTime = seconds => duration(seconds < 60 ? seconds : Math.round(seconds/60)*60);
+  const share = (value,total) => total ? (100*value/total).toFixed(1)+'%' : '0%';
+
+  function categoryTotals(apps) {
+    const totals = new Map();
+    for (const app of apps) totals.set(app.category,(totals.get(app.category) || 0)+app.seconds);
+    return [...totals].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+  }
+  function bar(value,maximum) {
+    const fill = element('span','');
+    fill.setAttribute('aria-hidden','true');
+    fill.style.width = (maximum ? value/maximum*100 : 0)+'%';
+    return fill;
+  }
+  function selectCategory(name) {
+    category = name===category ? '' : name;
+    dayChoice.value = 'all';
+    renderScreen();
+  }
+  function renderCategories(groups,total) {
+    const box = $('screen-time-categories'), more = $('screen-time-more');
+    box.replaceChildren();
+    $('screen-time-clear').hidden = !category;
+    const shortList = groups.filter(([name],index) => index<5 || name===category);
+    more.hidden = groups.length===shortList.length;
+    more.setAttribute('aria-expanded',String(showAllCategories));
+    more.textContent = showAllCategories ? 'Show fewer categories' : 'Show all '+groups.length+' categories';
+    for (const [name,seconds] of showAllCategories ? groups : shortList) {
+      const row = element('button','');
+      row.type = 'button';
+      row.setAttribute('aria-pressed',String(name===category));
+      row.append(element('span',name),element('strong',compactTime(seconds)),element('span',share(seconds,total)),
+                 bar(seconds,total));
+      row.onclick = () => selectCategory(name);
+      box.append(row);
+    }
+  }
+  function renderWeek(days) {
+    const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+    const week = weekdays.map(() => []);
+    for (const day of days) {
+      const weekday = new Date(day.day+'T12:00:00Z').getUTCDay();
+      week[(weekday+6)%7].push(category ? day.filtered : day.seconds);
+    }
+    const averages = week.map(values => values.length ? mean(values) : null);
+    const max = Math.max(...averages);
+    const box = $('screen-time-week');
+    box.replaceChildren();
+    $('screen-time-week-label').textContent = (category || 'All activity')+' · Recorded days only';
+    for (const [index,name] of weekdays.entries()) {
+      const seconds = averages[index], count = week[index].length;
+      const row = element('div','');
+      row.append(element('span',name),element('small',count+' '+(count===1?'day':'days')),
+                 element('strong',seconds===null ? '—' : compactTime(seconds)),bar(seconds,max));
+      box.append(row);
+    }
+  }
+  async function changeCategory(app,select) {
+    const status = $('screen-time-category-status');
+    select.disabled = true;
+    try {
+      const saved = await api('/api/screen-time/category',{name:app.name,category:select.value});
+      for (const day of exports) {
+        for (const entry of day.apps) {
+          if (entry.name.toLowerCase()===saved.name.toLowerCase()) entry.category = saved.category;
+        }
+      }
+      status.textContent = app.name+' moved to '+saved.category+' across all dates.';
+      status.classList.remove('error');
+      renderScreen();
+    } catch (error) {
+      select.value = app.category;
+      status.textContent = error.message;
+      status.classList.add('error');
+    } finally {
+      status.hidden = false;
+      select.disabled = false;
+    }
+  }
   function renderApps() {
     const days = exports.filter(day => day.device===device.value && (dayChoice.value==='all' || day.day===dayChoice.value));
-    const apps = appTotals(days);
+    const apps = appTotals(days).filter(app => !category || app.category===category);
     const total = apps.reduce((sum,app) => sum+app.seconds,0);
+    $('screen-time-app-title').textContent = category ? category+' by app' : 'Time by app';
     $('screen-time-total').textContent = duration(total)+' across '+apps.length+' '+(apps.length===1 ? 'app' : 'apps');
     const list = $('screen-time-apps');
     list.replaceChildren();
     for (const app of apps) {
-      const row = element('li',''), bar = element('span','');
-      bar.setAttribute('aria-hidden','true');
-      bar.style.width = (total ? app.seconds / total * 100 : 0)+'%';
-      row.append(element('span',app.name),element('strong',duration(app.seconds)),bar);
+      const row = element('li',''), select = element('select','');
+      select.setAttribute('aria-label','Category for '+app.name);
+      for (const name of categoryNames) select.add(new Option(name,name));
+      select.value = app.category;
+      select.onchange = () => changeCategory(app,select);
+      row.append(element('span',app.name),element('strong',duration(app.seconds)),bar(app.seconds,total),select);
       list.append(row);
     }
   }
@@ -224,14 +306,27 @@
     $('screen-time-empty').hidden = Boolean(days.length);
     if (!days.length) return;
     const latest = days.at(-1);
+    const total = days.reduce((sum,day) => sum+day.seconds,0);
+    const groups = categoryTotals(appTotals(days));
+    if (!groups.some(([name]) => name===category)) category = '';
+    const [top,seconds] = groups.find(([name]) => name===category) || groups[0] || ['—',0];
+    for (const day of days) {
+      day.filtered = day.apps.reduce((sum,app) => sum+(app.category===category ? app.seconds : 0),0);
+    }
     overview('screen-time',[
       ['Latest day',duration(latest.seconds),dayLabel(latest.day)],
-      ['Daily average',duration(mean(days.map(day => day.seconds))),days.length+' recorded '+(days.length===1 ? 'day' : 'days')],
-      ['Most used',appTotals(days)[0]?.name || '—','Across this period']
+      ['Daily average',duration(total/days.length),days.length+' recorded '+(days.length===1 ? 'day' : 'days')],
+      [top,compactTime(seconds/days.length)+' / day',share(seconds,total)+' of reported time']
     ]);
-    chart($('screen-time-chart'),days,[{key:'seconds',name:'App time',color:'var(--chart-asleep, #355977)'}],{
-      label:'App time by day',format:duration,fitWidth:true,axisFormat:seconds => duration(Math.round(seconds/60)*60),
-      caption:'Totals add the exported app durations. Missing days leave gaps and are excluded from the average.'
+    renderCategories(groups,total);
+    renderWeek(days);
+    const lines = [{key:'seconds',name:'All activity',color:'var(--chart-asleep, #355977)'}];
+    if (category) lines.push({key:'filtered',name:category,color:'var(--chart-wake, #345b47)'});
+    const title = category ? category+' by day' : 'App time by day';
+    $('screen-time-chart-title').textContent = title;
+    chart($('screen-time-chart'),days,lines,{
+      label:title,format:duration,fitWidth:true,axisFormat:compactTime,
+      caption:'Totals add the durations reported for apps and websites. Missing days leave gaps and are excluded from the average.'
     });
     const selected = dayChoice.value;
     dayChoice.replaceChildren(new Option('All days in view','all'));
@@ -260,7 +355,11 @@
         ? `Backfill for ${backfill.device} · Send ${dayLabel(backfill.next_date)} next · Ends ${dayLabel(backfill.end)}`
         : result.last_import ? 'Last import '+localTime(result.last_import) : 'Waiting for your first iPhone export.';
       message('screen-time',status);
-      exports = result.days.map(day => ({...day,seconds:day.apps.reduce((sum,app) => sum+app.seconds,0)}));
+      categoryNames = result.categories;
+      exports = result.days.map(day => ({
+        ...day,seconds:day.apps.reduce((sum,app) => sum+app.seconds,0),
+        apps:day.apps.map(app => ({...app,category:result.app_categories[app.name]}))
+      }));
       renderScreen();
     } catch (error) {
       if (id===screenRequest) message('screen-time',error.message,true);
@@ -268,6 +367,11 @@
   }
   device.onchange = renderScreen;
   dayChoice.onchange = renderApps;
+  $('screen-time-clear').onclick = () => selectCategory('');
+  $('screen-time-more').onclick = () => {
+    showAllCategories = !showAllCategories;
+    renderScreen();
+  };
   $('screen-time-refresh').onclick = loadScreen;
   $('screen-time-test').onclick = async () => {
     const result = $('screen-time-test-result');

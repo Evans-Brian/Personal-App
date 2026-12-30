@@ -175,6 +175,26 @@ class ScreenTimeTests(unittest.TestCase):
             self.assertEqual(self.request({**data, **change})[0], 400)
         self.assertEqual(self.request()[1]['days'], [])
 
+    def test_category_defaults_and_private_overrides_across_dates(self):
+        data = {'date': '2026-01-02', 'device': 'iPhone', 'activity': 'Instagram (10m)\nSafari (5m)\nexample.org (1m)'}
+        self.request(data)
+        self.request(dict(data, date='2026-01-03',
+                          activity='instagram (14m)\nwww.reddit.com (6m)\nExample (2m)\nFirefox Focus (3m)'))
+        before = self.request()[1]
+        self.assertEqual(before['app_categories'], {'Instagram': 'Social media', 'instagram': 'Social media',
+                         'www.reddit.com': 'Social media', 'Safari': 'Web & search',
+                         'example.org': 'Web & search', 'Example': 'Other', 'Firefox Focus': 'Private browsing'})
+        path = '/api/screen-time/category'
+        update = {'name': 'Instagram', 'category': 'Work & learning'}
+        self.assertEqual(self.request(update, path, Origin='https://example.org')[0], 403)
+        self.assertEqual(self.request(dict(update, category='unknown'), path)[0], 400)
+        self.assertEqual(self.request(update, path)[0], 200)
+        after = self.request()[1]
+        self.assertEqual(after['days'], before['days'])
+        self.assertEqual(after['last_import'], before['last_import'])
+        for name in ('Instagram', 'instagram'):
+            self.assertEqual(after['app_categories'][name], 'Work & learning')
+
     def test_shortcuts_formatted_durations_and_omitted_variable(self):
         data = {'date': 'yesterday', 'device': 'iPhone',
                 'activity': 'Reading (com.example.reader)\n1,234.56 sec, Music\n2,000 sec\n'

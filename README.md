@@ -131,7 +131,7 @@ Send JSON to `POST /api/screen-time` using the normal private Tailscale account.
 
 The date `yesterday` uses the PC's local calendar. For backfills or travel, send the iPhone's explicit date in `yyyy-MM-dd` format. Repeat the request once per day to cover missed exports. Each successful import replaces that device's snapshot for the date. An explicit empty array records zero usage. Empty text and unsupported durations return an error before saving. Set `"test":true` to validate a payload and see totals without saving it.
 
-The dashboard sums the exported app durations and averages over recorded days. The app list shows one day or the whole selected period. Missing days leave gaps. The app stores normalized app names and durations in SQLite, with no raw shortcut text in the vault.
+The dashboard sums the durations reported for apps and websites and averages over recorded days. Choose a category to filter the daily trend, weekday averages and app list. The app list shows one day or the whole selected period. A category change applies across dates and is saved locally in SQLite. Missing days leave gaps. Screen Time exports contain names and durations, so Safari stays in Web & search. The Private browsing category is for dedicated apps such as Firefox Focus.
 
 ## BJJ library
 

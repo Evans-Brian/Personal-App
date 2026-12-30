@@ -277,7 +277,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                                  '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history',
                                  '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials',
                                  '/api/withings/connect', '/api/withings/sync', '/api/withings/disconnect',
-                                 '/api/screen-time'):
+                                 '/api/screen-time', '/api/screen-time/category'):
                 return self.respond(404, {"error": "Not found"})
             if self.path in ('/api/withings/connect', '/api/withings/disconnect') and not self.withings_setup_allowed():
                 return self.respond(403, {'error': 'Open Weight on this PC to manage Withings.'})
@@ -290,6 +290,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     raise ValueError("Expected an entry object.")
                 if self.path == '/api/screen-time':
                     return self.respond(200, screen_time.save(data))
+                if self.path == '/api/screen-time/category':
+                    return self.respond(200, screen_time.set_category(data.get('name'), data.get('category')))
                 if self.path == '/api/withings/connect':
                     target, cookie = withings.begin(data.get('client_id'), data.get('client_secret'))
                     return self.respond(200, {'url': target}, headers={

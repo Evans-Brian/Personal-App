@@ -1,7 +1,16 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>A little room — Journal</title><script src="/theme.js?v=1"></script><link rel="stylesheet" href="/style.css?v=15"><link rel="stylesheet" href="/sleep.css?v=7"><link rel="stylesheet" href="/metrics.css?v=1"><script src="/plans.js?v=18" defer></script><script src="/app.js?v=25" defer></script><script src="/restaurants.js?v=9" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=7" defer></script><script src="/charts.js?v=1" defer></script><script src="/sleep.js?v=13" defer></script><script src="/metrics.js?v=3" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>A little room — Journal</title><script src="/theme.js?v=1"></script><link rel="stylesheet" href="/style.css?v=15"><link rel="stylesheet" href="/sleep.css?v=7"><link rel="stylesheet" href="/metrics.css?v=2"><script src="/plans.js?v=18" defer></script><script src="/app.js?v=25" defer></script><script src="/restaurants.js?v=9" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=7" defer></script><script src="/charts.js?v=1" defer></script><script src="/sleep.js?v=13" defer></script><script src="/metrics.js?v=4" defer></script></head>
 <body><main>
-<nav class="app-nav" aria-label="Main navigation"><a href="#journal" id="nav-journal" aria-current="page">Journal</a><a href="#bjj" id="nav-bjj">BJJ</a><a href="#sleep" id="nav-sleep">Sleep</a><a href="#weight" id="nav-weight">Weight</a><a href="#screen-time" id="nav-screen-time">Screen Time</a><a href="#restaurants" id="nav-restaurants">Restaurants</a><a href="#people" id="nav-people">People</a><a href="#games" id="nav-games">Games to play</a></nav>
+<nav class="app-nav" aria-label="Main navigation">
+  <a href="#journal" id="nav-journal" aria-current="page">Journal</a>
+  <a href="#sleep" id="nav-sleep">Sleep</a>
+  <a href="#screen-time" id="nav-screen-time">Screen Time</a>
+  <a href="#weight" id="nav-weight">Weight</a>
+  <a href="#bjj" id="nav-bjj">Jiu-Jitsu</a>
+  <a href="#restaurants" id="nav-restaurants">Restaurants</a>
+  <a href="#people" id="nav-people">People</a>
+  <a href="#games" id="nav-games">Games to play</a>
+</nav>
 <div id="journal-page">
 <header><span class="eyebrow">YOUR DAILY JOURNAL</span><h1>A little room<br>for yourself.</h1><p>Pause, reflect, and take the day one small step at a time.</p></header>
 <details class="card"><summary>Your progress</summary><p id="streak"></p><p class="small">Last 30 days. Day satisfaction and productivity use a 1–10 scale. First productivity is measured in minutes after waking. Your streak counts consecutive days with a saved entry or rating.</p><div id="trends"></div></details><details class="card history-panel"><summary>Past entries</summary><p class="small">Written means you saved at least one answer. Blank means the section has only prompts.</p><div id="history">Loading entries…</div></details>
@@ -143,16 +152,33 @@
     <p id="screen-time-empty" class="sleep-empty" hidden>No exports for this period.</p>
     <div id="screen-time-results" hidden>
       <div id="screen-time-overview" class="sleep-overview"></div>
+      <div class="screen-comparison">
+        <section class="sleep-surface">
+          <div class="screen-heading">
+            <h2>Time by category</h2>
+            <button type="button" id="screen-time-clear" hidden>Clear filter</button>
+          </div>
+          <p class="small">Choose a category to filter the charts and app list.</p>
+          <div id="screen-time-categories" role="group" aria-label="Filter by category"></div>
+          <button type="button" id="screen-time-more" aria-expanded="false" hidden></button>
+        </section>
+        <section class="sleep-surface">
+          <h2>Average by day of week</h2>
+          <p id="screen-time-week-label" class="small"></p>
+          <div id="screen-time-week"></div>
+        </section>
+      </div>
       <section class="sleep-surface">
-        <h2>App time by day</h2>
+        <h2 id="screen-time-chart-title">App time by day</h2>
         <div id="screen-time-chart"></div>
       </section>
       <section class="sleep-surface">
         <div class="sleep-night-heading">
-          <h2>Time by app</h2>
+          <h2 id="screen-time-app-title">Time by app</h2>
           <label>Show<select id="screen-time-day"></select></label>
         </div>
         <p id="screen-time-total" class="small"></p>
+        <p id="screen-time-category-status" class="small" role="status" hidden></p>
         <ol id="screen-time-apps"></ol>
       </section>
     </div>
