@@ -146,3 +146,17 @@ class ScreenTimeTests(unittest.TestCase):
                        {'activity': 'Other'}, {'apps': [{'name': 'Bad'}]}]:
             self.assertEqual(self.request({**data, **change})[0], 400)
         self.assertEqual(self.request()[1]['days'], [])
+
+    def test_shortcuts_formatted_durations_and_omitted_variable(self):
+        data = {'date': 'yesterday', 'device': 'iPhone',
+                'activity': 'Reading (com.example.reader)\n1,234.56 sec, Music\n2,000 sec\n'
+                            'Notes: 1 hr 2 min 3 sec\nCalendar\n00:09:10\nTest\u00a0App\n1.5 sec.'}
+        status, result = self.request(data)
+        self.assertEqual(status, 200)
+        self.assertEqual(result['app_count'], 5)
+        saved = self.request()[1]['days'][0]['apps']
+        self.assertEqual({app['name']: app['seconds'] for app in saved},
+                         {'Reading': 1234.56, 'Music': 2000, 'Notes': 3723, 'Calendar': 550, 'Test App': 1.5})
+        self.assertIn('blue Text', self.request(dict(data, activity='Text'))[1]['error'])
+        self.assertIn('entry 2', self.request(dict(data, activity='Reading\n3 sec\nIncomplete'))[1]['error'])
+        self.assertEqual(self.request()[1]['days'][0]['apps'], saved)

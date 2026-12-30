@@ -16,12 +16,27 @@ def calendar_day(value):
     raise ValueError('Use a date in YYYY-MM-DD format.')
 
 
-PART = r'(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b'
+# Shortcuts can use grouped seconds (1,234.56 sec) as well as ungrouped or space-separated numbers.
+NUMBER = r'(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?|\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)'
+PART = rf'({NUMBER})\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b\.?'
 ENTRY = re.compile(
-    r'(?P<name>[^\r\n]{1,512}?)(?:[ \t]*[:–-]\s*|\s+)'
-    rf'(?P<duration>{PART}(?:(?:[ \t]*,[ \t]*|[ \t]+){PART}){{0,2}})'
+    r'(?P<name>[^\r\n]{1,512}?)(?:[ \t]*[:–—-]\s*|\s+)'
+    rf'(?P<duration>{PART}(?:(?:[ \t]*,[ \t]*|[ \t]+){PART}){{0,2}}|\d{{1,2}}:[0-5]\d:[0-5]\d)'
     r'[ \t]*(?:[,;\r\n]\s*|$)', re.IGNORECASE)
 UNITS = {'h': 3600, 'm': 60, 's': 1}
+
+
+def duration_seconds(duration):
+    if ':' in duration:
+        hours, minutes, seconds = map(int, duration.split(':'))
+        return hours * 3600 + minutes * 60 + seconds
+    total = 0
+    for value, unit in re.findall(PART, duration, re.IGNORECASE):
+        value = ''.join(value.split())
+        if '.' in value or re.fullmatch(r'[1-9]\d{0,2}(?:,\d{3})+', value):
+            value = value.replace(',', '')
+        total += float(value.replace(',', '.')) * UNITS[unit[0].lower()]
+    return total
 
 
 def parse_activity(text):
@@ -29,18 +44,20 @@ def parse_activity(text):
     if not isinstance(text, str) or not text.strip():
         raise ValueError('Activity is empty. Check Screen Time access and select Apps on your iPhone.')
     text = text.strip()
-    if text.startswith('['):
+    if text.casefold() in ('activity', 'text'):
+        raise ValueError('Select the blue Text variable from Get text from Activity for the activity field.')
+    if text.startswith('[') and text.endswith(']'):
         return json.loads(text)
     apps = []
     position = 0
     while position < len(text):
         entry = ENTRY.match(text, position)
         if not entry:
-            raise ValueError('Each app needs a name and a duration. Check the Activity text in Shortcuts.')
-        name = re.sub(r'\s+\([\w-]+(?:\.[\w-]+)+\)$', '', entry['name'].strip())
-        seconds = sum(float(''.join(amount.split()).replace(',', '.')) * UNITS[unit[0].lower()]
-                      for amount, unit in re.findall(PART, entry['duration'], re.IGNORECASE))
-        apps.append({'name': name, 'seconds': seconds})
+            raise ValueError(f'Could not read the name and duration for entry {len(apps) + 1}. '
+                             'Preview the Text from Get text from Activity in Shortcuts.')
+        name = ' '.join(entry['name'].split())
+        name = re.sub(r'\s+\([\w-]+(?:\.[\w-]+)+\)$', '', name)
+        apps.append({'name': name, 'seconds': duration_seconds(entry['duration'])})
         position = entry.end()
     return apps
 
