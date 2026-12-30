@@ -29,6 +29,7 @@ def main():
         pass
     server = make_server(configured_vault(), ROOT / 'data' / 'oura.sqlite3', remote=configured_remote(), sleep_start=configured_sleep_start())
     server.oura_sync.start_worker()
+    server.withings_sync.start_worker()
     logging.info('Journal listening on %s', URL)
     if '--background' not in sys.argv:
         webbrowser.open(URL)

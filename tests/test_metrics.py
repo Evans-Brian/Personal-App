@@ -1,0 +1,148 @@
+import http.client
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from app import make_server
+from oura import OuraStore
+from withings import MEASURE, TOKEN, WithingsSync
+
+
+class WithingsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.sync = WithingsSync(OuraStore(root / 'test.sqlite3'), root / 'test.bin', 8765)
+        self.credentials = {}
+        self.sync.secrets.read = lambda: self.credentials.copy()
+        self.sync.secrets.write = lambda data: setattr(self, 'credentials', data.copy())
+
+    @patch('withings.request_body')
+    def test_sign_in_requires_state_and_cookie_and_cannot_switch_accounts(self, request):
+        url, cookie = self.sync.begin('example-client', 'example-secret')
+        params = parse_qs(urlsplit(url).query)
+        self.assertEqual(params['scope'], ['user.metrics'])
+        self.assertEqual(params['redirect_uri'], [self.sync.redirect_uri])
+        self.assertNotIn('example-secret', url)
+        state = params['state'][0]
+        with self.assertRaises(ValueError):
+            self.sync.callback(state, 'wrong-cookie', 'code')
+        request.assert_not_called()
+        request.return_value = {'userid': 123, 'access_token': 'access', 'refresh_token': 'refresh',
+                                'expires_in': 10800}
+        with patch.object(self.sync, 'start_sync') as start:
+            self.sync.callback(state, cookie, 'code')
+            start.assert_called_once()
+            request.assert_called_once_with(TOKEN, {
+                'action': 'requesttoken', 'client_id': 'example-client', 'client_secret': 'example-secret',
+                'grant_type': 'authorization_code', 'code': 'code', 'redirect_uri': self.sync.redirect_uri})
+            with self.assertRaises(ValueError):
+                self.sync.callback(state, cookie, 'code')
+            self.assertTrue(self.sync.status()['connected'])
+            self.assertNotIn('example-secret', json.dumps(self.sync.status()))
+            self.sync.disconnect()
+            self.assertFalse(self.sync.status()['connected'])
+            url, cookie = self.sync.begin()
+            request.return_value['userid'] = 456
+            self.sync.callback(parse_qs(urlsplit(url).query)['state'][0], cookie, 'code')
+            self.assertFalse(self.sync.status()['connected'])
+            self.assertEqual(self.credentials['userid'], '123')
+
+    @patch('withings.request_body')
+    def test_rotation_pagination_and_repeated_updates(self, request):
+        self.credentials.update(client_id='client', client_secret='secret', userid='123',
+                                access_token='old', refresh_token='old-refresh', expires_at=0)
+        first = {'grpid': 30, 'date': 1700000000, 'modified': 1700000010, 'category': 1,
+                 'measures': [{'type': 6, 'unit': -1, 'value': 120}, {'type': 1, 'unit': -3, 'value': 71250}]}
+        second = dict(first, grpid=31, date=1700086400, modified=1700086410)
+        request.side_effect = [
+            {'userid': 123, 'access_token': 'new', 'refresh_token': 'rotated', 'expires_in': 10800},
+            {'measuregrps': [first, dict(first, grpid=32, category=2), dict(first, grpid=33, attrib=1)],
+             'more': 1, 'offset': 3},
+            {'measuregrps': [second], 'more': 0},
+            {'measuregrps': [first, dict(second, modified=1700086420,
+                                       measures=[{'type': 1, 'unit': -2, 'value': 7101}])]}]
+        self.sync.import_weights(self.credentials.copy())
+        self.assertEqual(self.credentials['refresh_token'], 'rotated')
+        self.assertEqual(request.call_args_list[0].args[1]['grant_type'], 'refresh_token')
+        url, fields, token = request.call_args_list[2].args
+        self.assertEqual((url, token), (MEASURE, 'new'))
+        self.assertEqual((fields['meastype'], fields['category'], fields['offset']), (1, 1, 3))
+        self.sync.import_weights(self.credentials.copy())
+        self.assertEqual(request.call_args.args[1]['lastupdate'], 1700086409)
+        self.assertEqual(self.sync.readings(), [
+            {'measured_at': 1700000000, 'kg': 71.25}, {'measured_at': 1700086400, 'kg': 71.01}])
+        self.assertEqual(self.sync.store.read_range('2000-01-01', '2099-12-31'), [])
+
+    @patch('withings.request_body')
+    def test_incomplete_page_cannot_advance_cursor(self, request):
+        self.credentials.update(access_token='access', expires_at=time.time() + 3600)
+        request.side_effect = [
+            {'more': 1, 'offset': 1, 'measuregrps': [{'grpid': 1, 'date': 1700000000,
+                 'modified': 1700000010, 'measures': [{'type': 1, 'value': 71, 'unit': 0}]}]},
+            {'more': 1, 'offset': 1, 'measuregrps': []}]
+        with self.assertRaises(ValueError):
+            self.sync.import_weights(self.credentials.copy())
+        self.assertEqual(self.sync.readings(), [])
+        self.assertNotIn('last_sync', self.credentials)
+
+
+class ScreenTimeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.server = make_server(root / 'vault', root / 'data' / 'test.sqlite3', 0,
+                                  {'origin': 'https://journal.example.ts.net', 'login': 'owner@example.com'},
+                                  bjj_root=root / 'library')
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.headers = {'Host': 'journal.example.ts.net', 'Tailscale-User-Login': 'owner@example.com',
+                        'Content-Type': 'application/json; charset=utf-8'}
+
+    def request(self, data=None, path='/api/screen-time', **headers):
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port)
+        try:
+            conn.request('GET' if data is None else 'POST', path, json.dumps(data) if data is not None else None,
+                         {**self.headers, **headers})
+            result = conn.getresponse()
+            return result.status, json.loads(result.read())
+        finally:
+            conn.close()
+
+    def test_private_import_test_and_replace_by_day_and_device(self):
+        data = {'date': '2026-01-02', 'device': 'iPhone',
+                'apps': [{'name': 'Sample', 'minutes': 62}, {'name': 'Example', 'minutes': 3.5}]}
+        for headers in [{'Tailscale-User-Login': 'other@example.com'}, {'Origin': 'https://example.com'}]:
+            self.assertEqual(self.request(data, **headers)[0], 403)
+        self.assertEqual(self.request({}, '/api/withings/connect', Host=f'localhost:{self.server.server_port}')[0], 403)
+        self.assertEqual(self.request(dict(data, test=True))[1]['total_minutes'], 65.5)
+        self.assertEqual(self.request()[1]['days'], [])
+        for export in [data, data, dict(data, device='Tablet'), dict(data, date='2026-01-03', apps=[])]:
+            self.assertEqual(self.request(export)[0], 200)
+        self.assertEqual(len(self.request()[1]['days']), 3)
+        update = {'date': data['date'], 'device': 'iPhone',
+                  'activity': 'Reading (com.example.reader)\n32.5 sec, Music\n3\u202f720 sec\nReading\n17.5 seconds'}
+        self.assertEqual(self.request(update)[0], 200)
+        self.assertEqual(self.request(dict(update, activity='Reading\nMissing duration'))[0], 400)
+        response = self.request(path='/api/screen-time?start=2026-01-02&end=2026-01-02')[1]
+        self.assertEqual(len(response['days']), 2)
+        by_device = {item['device']: item['apps'] for item in response['days']}
+        self.assertEqual(by_device['iPhone'], [{'name': 'Music', 'seconds': 3720},
+                                              {'name': 'Reading', 'seconds': 50}])
+        self.assertEqual(len(by_device['Tablet']), 2)
+
+    def test_invalid_values_leave_no_partial_snapshots(self):
+        data = {'date': '2026-01-02', 'device': 'iPhone', 'apps': [{'name': 'Sample', 'minutes': 1}]}
+        for change in [{'date': '2026-02-30'}, {'device': ''}, {'test': 'true'},
+                       {'apps': [{'name': 'Bad', 'minutes': -1}]}, {'apps': [{'name': 'Bad', 'seconds': True}]},
+                       {'activity': 'Other'}, {'apps': [{'name': 'Bad'}]}]:
+            self.assertEqual(self.request({**data, **change})[0], 400)
+        self.assertEqual(self.request()[1]['days'], [])

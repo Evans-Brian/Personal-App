@@ -1,0 +1,85 @@
+/* Shared, keyboard-accessible trend charts and enlarged views. */
+(() => {
+  const $=id=>document.getElementById(id);
+  const node=(tag,text,cls)=>{const item=document.createElement(tag);if(text!=null)item.textContent=text;if(cls)item.className=cls;return item;};
+  const valid=value=>typeof value==='number' && Number.isFinite(value);
+  const svgNode=(tag,attrs={},text)=>{const item=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))item.setAttribute(key,String(value));if(text!=null)item.textContent=text;return item;};
+  function legend(parent,series){const box=node('div',null,'sleep-legend');for(const line of series){const label=node('span',line.name);label.style.setProperty('--color',line.color);box.append(label);}parent.append(box);}
+  function enlargePlot(label,draw,index){
+    let dialog=$('sleep-chart-dialog');
+    if(!dialog){
+      dialog=node('dialog',null,'sleep-chart-dialog');dialog.id='sleep-chart-dialog';dialog.setAttribute('aria-labelledby','sleep-chart-dialog-title');
+      const heading=node('div',null,'sleep-dialog-heading'),title=node('h2');title.id='sleep-chart-dialog-title';
+      const close=node('button','Close');close.type='button';close.setAttribute('aria-label','Close enlarged chart');close.addEventListener('click',()=>dialog.close());heading.append(title,close);
+      const content=node('div');content.id='sleep-chart-dialog-content';dialog.append(heading,content);document.body.append(dialog);
+      dialog.addEventListener('click',event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)dialog.close();}});
+    }
+    $('sleep-chart-dialog-title').textContent=label;
+    draw($('sleep-chart-dialog-content'),index);
+    dialog.showModal();
+    dialog.querySelector('svg[tabindex]')?.focus();
+  }
+  function plotTools(target,label,open,expanded){
+    if(expanded)return;
+    const tools=node('div',null,'sleep-chart-tools'),button=node('button','Enlarge');button.type='button';button.setAttribute('aria-label','Enlarge '+label);button.addEventListener('click',()=>open());tools.append(button);target.append(tools);
+  }
+  function interactivePlot(target,svg,rows,series,{px,py,width,top,bottom,format=String,label,expanded=false,initialIndex,open}){
+    let active=-1;
+    const selection=svgNode('g',{'pointer-events':'none'}),guide=svgNode('line',{y1:top,y2:bottom,class:'sleep-chart-guide'});selection.append(guide);
+    const dots=series.map(line=>{const dot=svgNode('circle',{r:4,fill:line.color,stroke:'var(--surface, #fffefb)','stroke-width':2});selection.append(dot);return dot;});
+    const hit=svgNode('rect',{x:0,y:top,width,height:bottom-top,fill:'transparent','pointer-events':'all'});svg.append(hit,selection);
+    svg.classList.add('sleep-interactive-plot');svg.setAttribute('tabindex','0');svg.setAttribute('aria-label',label+'. Use left and right arrow keys to inspect values.'+(expanded?'':' Press Enter to enlarge.'));
+    const readout=node('div',null,'sleep-chart-readout');readout.setAttribute('role','status');readout.setAttribute('aria-live','polite');readout.setAttribute('aria-atomic','true');
+    const show=index=>{
+      index=Math.max(0,Math.min(rows.length-1,index));if(index===active)return;active=index;
+      const row=rows[index];guide.setAttribute('x1',px(index));guide.setAttribute('x2',px(index));readout.replaceChildren(node('strong',row.label||row.day));
+      series.forEach((line,i)=>{const value=row[line.key];dots[i].setAttribute('cx',px(index));dots[i].setAttribute('cy',valid(value)?py(value):top);dots[i].style.display=valid(value)?'':'none';const item=node('span',`${line.name}: ${valid(value)?(line.format||format)(value):'—'}`);item.style.setProperty('--color',line.color);readout.append(item);});
+    };
+    const point=event=>{
+      const box=svg.getBoundingClientRect(),x=(event.clientX-box.left)/box.width*width;
+      let nearest=0;for(let i=1;i<rows.length;i++)if(Math.abs(px(i)-x)<Math.abs(px(nearest)-x))nearest=i;
+      show(nearest);
+    };
+    svg.addEventListener('pointermove',point);svg.addEventListener('pointerdown',point);
+    svg.addEventListener('click',event=>{point(event);if(!expanded)open(active);});
+    svg.addEventListener('keydown',event=>{
+      if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();show(event.key==='Home'?0:event.key==='End'?rows.length-1:active+(event.key==='ArrowLeft'?-1:1));}
+      else if(!expanded && ['Enter',' '].includes(event.key)){event.preventDefault();open(active);}
+    });
+    const scroll=node('div',null,'sleep-plot-scroll'),frame=node('div',null,'sleep-plot-frame');frame.append(svg);scroll.append(frame);target.append(scroll,readout);
+    target.append(node('p',expanded?'Hover or tap anywhere on the plot for values. Use ← / → to move between points; press Escape to close.':'Hover over the plot for values. Click the graph or Enlarge for a larger view. Arrow keys move between points.','sleep-chart-caption'));
+    const lastKnown=rows.findLastIndex(row=>series.some(line=>valid(row[line.key])));
+    show(initialIndex??(lastKnown>=0?lastKnown:rows.length-1));
+  }
+  function chart(target,rows,series,options={}){
+    const {format=String,axisFormat=format,zero=true,domain,label='Trend',x='day',expanded=false,initialIndex,
+      gapDays=1.5,caption='Gaps indicate missing nights. Values are shown for the nearest recorded night.'}=options;
+    target.replaceChildren();legend(target,series);
+    const values=rows.flatMap(row=>series.map(line=>row[line.key])).filter(valid);
+    if(!values.length){target.append(node('p','No measurements for this range.','sleep-empty'));return;}
+    const open=index=>enlargePlot(label,(box,selectedIndex)=>chart(box,rows,series,{...options,expanded:true,initialIndex:selectedIndex}),index);
+    plotTools(target,label,open,expanded);
+    const w=expanded?920:options.fitWidth?Math.max(280,Math.min(620,target.clientWidth)):620;
+    const h=expanded?370:w<480?190:230,l=expanded?75:57,r=12,t=15,b=32,plotW=w-l-r,plotH=h-t-b;
+    let [min,max]=domain || (zero ? [Math.min(0,...values),Math.max(...values)*1.08] :
+      [Math.floor(Math.min(...values)/30)*30,Math.ceil(Math.max(...values)/30)*30]);
+    if(max===min)max=min+1;
+    const svg=svgNode('svg',{viewBox:`0 0 ${w} ${h}`,role:'img','aria-label':label,class:'sleep-svg'});
+    const dates=rows.map(row=>new Date(row[x]+'T12:00:00Z').getTime());
+    const xMin=Math.min(...dates),xMax=Math.max(...dates),px=index=>l+(xMax===xMin?plotW/2:(dates[index]-xMin)/(xMax-xMin)*plotW),py=value=>t+(max-value)/(max-min)*plotH;
+    for(let i=0;i<=4;i++){const value=min+(max-min)*i/4,y=py(value);svg.append(svgNode('line',{x1:l,x2:w-r,y1:y,y2:y,class:'grid'}),svgNode('text',{x:l-8,y:y+4,'text-anchor':'end'},axisFormat(value)));}
+    const last=rows.length-1,mid=Math.floor(last/2);
+    for(const index of new Set([0,mid,last])){
+      if(index!==0 && index!==last && Math.min(px(index)-l,w-r-px(index))<70)continue;
+      const anchor=last===0?'middle':index===0?'start':index===last?'end':'middle';
+      svg.append(svgNode('text',{x:px(index),y:h-6,'text-anchor':anchor},rows[index][x].slice(5)));
+    }
+    for(const line of series){let path='',previous=-1;
+      rows.forEach((row,index)=>{const value=row[line.key];if(!valid(value)){previous=-1;return;}path+=`${previous<0 || dates[index]-dates[previous]>gapDays*86400000?'M':'L'}${px(index)},${py(value)} `;previous=index;const dot=svgNode('circle',{cx:px(index),cy:py(value),r:2.4,fill:line.color});dot.append(svgNode('title',{},`${row[x]} · ${line.name}: ${format(value)}`));svg.append(dot);});
+      svg.append(svgNode('path',{d:path,stroke:line.color}));
+    }
+    interactivePlot(target,svg,rows,series,{px,py,width:w,top:t,bottom:h-b,format,label,expanded,initialIndex,open});
+    if(caption)target.append(node('p',caption,'sleep-chart-caption'));
+  }
+  window.JournalCharts = {chart, enlargePlot, plotTools, interactivePlot, svgNode};
+})();

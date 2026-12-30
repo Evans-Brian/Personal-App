@@ -1,0 +1,89 @@
+.app-nav a { padding-inline: 13px; }
+.metrics-page { --sleep-line: var(--line, #d5ded9); }
+.metrics-heading, .metrics-actions, .metrics-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.metrics-heading { justify-content: space-between; margin-bottom: 0; }
+.metrics-heading h1 { margin: 0; }
+.metrics-heading select, .metrics-page input {
+  min-height: 44px;
+  border: 1px solid var(--line, #bac8bf);
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+  padding: 9px;
+}
+.metrics-heading select { display: block; margin-top: 6px; max-width: 180px; }
+.metrics-page button { min-height: 44px; font-size: 14px; }
+.metrics-page .sleep-overview div { min-width: 0; overflow-wrap: anywhere; }
+.metrics-page .sleep-overview strong { font-variant-numeric: tabular-nums; }
+.metrics-page .sleep-overview small { font-size: 12px; }
+.metrics-page .sleep-chart-caption { font-size: 12px; }
+.metrics-page .sleep-chart-readout { font-size: 14px; }
+.metrics-page .sleep-chart-tools button { min-height: 36px; font-size: 13px; }
+.metrics-page .sleep-table { font-size: 14px; }
+.metrics-page .sleep-table th:last-child, .metrics-page .sleep-table td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.metrics-page ol { padding-left: 22px; margin: 16px 0; line-height: 1.6; }
+.metrics-page ol li + li { margin-top: 12px; }
+.metrics-copy { margin: 16px 0; }
+.metrics-copy code {
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-soft, #f0f5ee);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+#weight-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+#weight-form label { flex: 1 1 210px; min-width: 0; }
+#weight-form input { width: 100%; }
+.metrics-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  border-left: 3px solid var(--edge, #829b87);
+  background: var(--surface-soft, #f0f5ee);
+  font-size: 14px;
+}
+.metrics-fields dt { font-family: monospace; }
+.metrics-fields dd { margin: 0; }
+#screen-time-apps { padding: 0; list-style: none; }
+#screen-time-apps li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: baseline;
+  gap: 6px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#screen-time-apps strong { font-variant-numeric: tabular-nums; }
+#screen-time-apps span[aria-hidden] {
+  grid-column: 1 / -1;
+  height: 6px;
+  background: var(--chart-asleep, #355977);
+  border-radius: 4px;
+}
+@media (max-width: 700px) {
+  .app-nav { gap: 4px; }
+  .app-nav a { padding-inline: 7px; font-size: 14px; }
+  .metrics-heading h1 { font-size: 36px; }
+  .metrics-heading button { padding-inline: 11px; }
+  .metrics-page .sleep-overview strong { font-size: 23px; }
+  .metrics-page .sleep-overview div:last-child { grid-column: 1 / -1; }
+  .metrics-page .sleep-svg text { font-size: 12px; }
+  .metrics-page .sleep-svg path { stroke-width: 1.6; }
+  .metrics-page .sleep-controls input { width: 100%; }
+  .metrics-page .sleep-night-heading { gap: 6px; }
+  .metrics-page .sleep-night-heading label { width: 100%; }
+  .metrics-page ol { font-size: 15px; }
+  .metrics-copy button { flex: 1 1 auto; }
+}

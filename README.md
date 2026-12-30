@@ -43,13 +43,15 @@ Personal-App/
   journal.py             Daily Markdown read/update and date-range reads
   oura.py                Separate SQLite schema, upsert, and range reads
   oura_sync.py           OAuth, rotating refresh tokens, hourly daily-summary imports
+  withings.py            Withings authorization and weight imports
+  screen_time.py         Daily app activity validation and storage
   secrets_store.py       Windows DPAPI encryption for local credentials
   launcher.py            Quiet background launcher, reuses a running instance
   install-launcher.ps1   Desktop and Windows Startup shortcut installation
   static/                Browser interface, styles, and behavior
   tests/test_app.py       Storage and HTTP integration checks
   demo-vault/Journal/     Default local journal (ignored by Git)
-  data/oura.sqlite3      Oura database (ignored by Git)
+  data/oura.sqlite3      Oura, Withings and Screen Time tables (ignored by Git)
 ```
 
 Your chosen vault is the canonical journal store. Entries use `Journal/YYYY-MM-DD.md`, with YAML `date`, `type`, and `tags` on new files. The browser edits ordinary `## Morning` and `## Evening` sections. Prompts use `###` headings; answers can include Markdown. Existing frontmatter and text outside the selected section are preserved, including notes without frontmatter. Duplicate session headings require manual correction before editing in the app.
@@ -104,6 +106,32 @@ An optional `sleep_analysis_start` date (`YYYY-MM-DD`) in the ignored `config.lo
 One longest `long_sleep` session per Oura day drives awakening, stage and physiological trends; total sleep and timing include all periods as described above. Thirty-second sleep phases are preferred; five-minute phases are used when needed. Stages `1/2/3/4` mean deep/light/REM/awake per the official API schema. Stage-derived awake-during-sleep excludes wake before the first sleep and after the last sleep. Awakening counts use continuous awake runs of at least five minutes. Disrupted stretches combine awake episodes separated by no more than five minutes of detected sleep, while retaining the actual awake total. Incomplete or mismatched stage series produce unknown awakening metrics. Explicit manual sleep windows supply self-reported onset and final wake without fabricating stages. Bedtime plus latency is the fallback for onset, not a fallback for awakenings. Times preserve the recorded UTC offset; nights crossing an offset change are explicitly flagged. These are wearable estimates and descriptive associations, not diagnoses.
 
 Caffeine reports are aligned to the evening preceding the sleep (including after-midnight bedtimes). The selected-night view shows the exact last-intake time, no caffeine, or not logged. Existing after-4-p.m. checkbox answers remain available without inventing a time. Sleep comparisons retain their past-4-p.m. threshold, derived from precise times when available; exactly 4 p.m. is not after 4 p.m. Missing logs are unknown, not no caffeine. Caffeine comparisons require at least five staged nights in each group. Historical morning sleep reports remain available alongside Oura estimates; the daily morning sleep questions have been retired. Journal content is read locally and never sent to Oura. An individual night can disagree with self-report, particularly during quiet wakefulness.
+
+## Weight
+
+Create an application in the [Withings Developer Dashboard](https://developer.withings.com/dashboard/) in development mode. On the Windows PC running the app, open [Weight](http://localhost:8765/#weight). Copy the exact callback URL from that page into the developer app. The default is `http://localhost:8765/api/withings/callback`. Enter the client ID and secret on the local Weight page, click **Connect Withings** and approve access in the same browser. The callback uses the literal hostname `localhost`.
+
+The app requests `user.metrics` and imports assigned weight readings from Withings. The first sync reads all available history. Later checks run hourly while the app is running, with **Sync now** available for an immediate check. The importer follows every page before saving, uses Withings group IDs for corrections, and skips goals and ambiguous readings. Credentials and rotating tokens use Windows DPAPI in `withings-secrets.bin` beside the SQLite database. Disconnect stops local imports and keeps the saved readings.
+
+Weight defaults to pounds. The display switch remembers the unit in this browser. The chart uses the last weigh-in on each recorded local date. Its seven-day average includes the current date and six preceding calendar days, with each recorded day counted once. The table includes every weigh-in in the chosen range.
+
+## iPhone Screen Time
+
+Open **Screen Time** over the configured private Tailscale address on your iPhone. Tap **Test connection** to check the POST endpoint without saving data. **Set up iPhone shortcut** shows the phone steps and the exact URL. Use the Screen Time action **Get App & Website Activity** (also called **Get App & Website Data**) with your iPhone, Apps and Yesterday. Check that its text includes app durations before scheduling it. The iPhone needs Tailscale access and the PC must be running when the automation fires.
+
+Send JSON to `POST /api/screen-time` using the normal private Tailscale account. A complete daily export uses one of these formats.
+
+```json
+{"date":"2026-01-02","device":"iPhone","apps":[{"name":"Reader","minutes":65},{"name":"Music","seconds":42.5}]}
+```
+
+```json
+{"date":"yesterday","device":"iPhone","activity":"Reader (com.example.reader)\n3900 sec, Music\n42.5 sec"}
+```
+
+The date `yesterday` uses the PC's local calendar. For backfills or travel, send the iPhone's explicit date in `yyyy-MM-dd` format. Repeat the request once per day to cover missed exports. Each successful import replaces that device's snapshot for the date. An explicit empty array records zero usage. Empty text and unsupported durations return an error before saving. Set `"test":true` to validate a payload and see totals without saving it.
+
+The dashboard sums the exported app durations and averages over recorded days. The app list shows one day or the whole selected period. Missing days leave gaps. The app stores normalized app names and durations in SQLite, with no raw shortcut text in the vault.
 
 ## BJJ library
 
@@ -238,7 +266,7 @@ After saving an evening cooldown, **Submit** puts the unchecked task away from t
 ## Private access from other devices
 The app can stay bound to localhost behind Tailscale Serve. Install Tailscale on each device and sign in to the same personal account. Use `tailscale serve --bg http://127.0.0.1:8765` for private HTTPS; do not enable Funnel. In the ignored `config.local.json`, `remote_access` contains `origin` (the exact HTTPS ts.net address, no trailing slash) and `login` (the authorized Tailscale account). Restart the journal after configuration. Requests must match the configured account identity supplied by Serve and the exact origin. Keep the backend bound to loopback; never expose it directly or trust identity headers from an untrusted proxy.
 
-On iPhone, install Tailscale, connect, then open the private address in Safari and use Share → Add to Home Screen. Use the navigation to switch between Journal, BJJ, Restaurants, and People. The host PC must remain powered on and awake. The journal's scheduled task currently starts at Windows sign-in, so sign into Windows after a reboot. Tailscale runs unattended; Serve persists in the background. Oura reconnect/setup still uses the host PC's localhost callback, so perform that on the host; synced stats are available remotely. Browser drafts are separate for each device and URL; save before switching devices. To disable private sharing: `tailscale serve --https=443 off`.
+On iPhone, install Tailscale, connect, then open the private address in Safari and use Share → Add to Home Screen. Use the navigation to open the journal, dashboards and other sections. The host PC must remain powered on and awake. The journal's scheduled task currently starts at Windows sign-in, so sign into Windows after a reboot. Tailscale runs unattended; Serve persists in the background. Oura reconnect/setup still uses the host PC's localhost callback, so perform that on the host; synced stats are available remotely. Browser drafts are separate for each device and URL; save before switching devices. To disable private sharing: `tailscale serve --https=443 off`.
 
 ## Local voice dictation
 Run `python setup_voice.py` once on the hosting PC to install faster-whisper and download the English base model into ignored `data/` folders. No paid API or API key is used. The model loads lazily on the CPU and remains in memory until the app exits. Audio is processed in memory and is never written into journal files or audio logs.

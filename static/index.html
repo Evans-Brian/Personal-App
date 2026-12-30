@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>A little room — Journal</title><script src="/theme.js?v=1"></script><link rel="stylesheet" href="/style.css?v=15"><link rel="stylesheet" href="/sleep.css?v=7"><script src="/plans.js?v=18" defer></script><script src="/app.js?v=25" defer></script><script src="/restaurants.js?v=8" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=7" defer></script><script src="/sleep.js?v=12" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>A little room — Journal</title><script src="/theme.js?v=1"></script><link rel="stylesheet" href="/style.css?v=15"><link rel="stylesheet" href="/sleep.css?v=7"><link rel="stylesheet" href="/metrics.css?v=1"><script src="/plans.js?v=18" defer></script><script src="/app.js?v=25" defer></script><script src="/restaurants.js?v=9" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=7" defer></script><script src="/charts.js?v=1" defer></script><script src="/sleep.js?v=13" defer></script><script src="/metrics.js?v=1" defer></script></head>
 <body><main>
-<nav class="app-nav" aria-label="Main navigation"><a href="#journal" id="nav-journal" aria-current="page">Journal</a><a href="#bjj" id="nav-bjj">BJJ</a><a href="#sleep" id="nav-sleep">Sleep</a><a href="#restaurants" id="nav-restaurants">Restaurants</a><a href="#people" id="nav-people">People</a><a href="#games" id="nav-games">Games to play</a></nav>
+<nav class="app-nav" aria-label="Main navigation"><a href="#journal" id="nav-journal" aria-current="page">Journal</a><a href="#bjj" id="nav-bjj">BJJ</a><a href="#sleep" id="nav-sleep">Sleep</a><a href="#weight" id="nav-weight">Weight</a><a href="#screen-time" id="nav-screen-time">Screen Time</a><a href="#restaurants" id="nav-restaurants">Restaurants</a><a href="#people" id="nav-people">People</a><a href="#games" id="nav-games">Games to play</a></nav>
 <div id="journal-page">
 <header><span class="eyebrow">YOUR DAILY JOURNAL</span><h1>A little room<br>for yourself.</h1><p>Pause, reflect, and take the day one small step at a time.</p></header>
 <details class="card"><summary>Your progress</summary><p id="streak"></p><p class="small">Last 30 days. Day satisfaction and productivity use a 1–10 scale. First productivity is measured in minutes after waking. Your streak counts consecutive days with a saved entry or rating.</p><div id="trends"></div></details><details class="card history-panel"><summary>Past entries</summary><p class="small">Written means you saved at least one answer. Blank means the section has only prompts.</p><div id="history">Loading entries…</div></details>
@@ -31,6 +31,132 @@
 <div class="sleep-chart-grid"><section class="sleep-surface"><h2>Longest awakening and time to fall asleep</h2><div id="sleep-wake-chart"></div></section><section class="sleep-surface"><h2>When longer awakenings happen</h2><p class="small">Total awake minutes by clock hour, from continuous awakenings lasting at least five minutes. More minutes can also reflect more time spent in bed at that hour.</p><div id="sleep-hours-chart"></div></section></div>
 <div class="sleep-chart-grid"><section class="sleep-surface"><h2>Heart rate and HRV</h2><div id="sleep-physiology-chart"></div></section><section class="sleep-surface"><h2>Sleep stages over time</h2><div id="sleep-stages-chart"></div></section></div>
 <details class="sleep-surface"><summary>Night-by-night data and methods</summary><div id="sleep-table" class="sleep-chart-scroll"></div><p id="sleep-method" class="small"></p><p class="small">Oura estimates sleep from sensors and can mistake quiet wakefulness for sleep. A gap between separate recorded sleep sessions is unknown. Summary awake totals and stage-derived totals can differ. HR and HRV samples and movement are retained privately in the local database; select a night to view their curves.</p><p class="small">Sources: <a href="https://cloud.ouraring.com/v2/docs" target="_blank" rel="noreferrer">Oura API reference</a>, <a href="https://support.ouraring.com/hc/en-us/articles/11752397946003-Sleep-Stages" target="_blank" rel="noreferrer">Oura sleep stages</a>.</p></details>
+</section>
+<template id="metrics-range">
+  <form class="sleep-controls" aria-label="Date range">
+    <label>Show<select name="range">
+      <option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+      <option value="365">Last year</option><option value="all">All history</option>
+      <option value="custom">Custom dates</option>
+    </select></label>
+    <label>From<input name="start" type="date" required></label>
+    <label>Through<input name="end" type="date" required></label>
+    <button type="submit">Update view</button>
+  </form>
+</template>
+<section id="weight-page" class="metrics-page" hidden aria-label="Weight">
+  <header class="metrics-heading">
+    <h1>Weight</h1>
+    <div class="metrics-actions">
+      <div class="periods" role="group" aria-label="Weight unit">
+        <button type="button" id="weight-lb" aria-pressed="true">lb</button>
+        <button type="button" id="weight-kg" aria-pressed="false">kg</button>
+      </div>
+      <button type="button" id="weight-sync" class="primary" disabled>Sync now</button>
+    </div>
+  </header>
+  <p id="weight-status" role="status" class="small"></p>
+  <section id="weight-setup" class="sleep-surface" hidden>
+    <h2>Connect Withings</h2>
+    <p id="weight-remote">Open <a id="weight-local">Weight on your Windows PC</a> to connect your scale. Your readings will appear here after the first sync.</p>
+    <div id="weight-settings" hidden>
+      <button id="weight-reconnect" type="button" hidden>Reconnect Withings</button>
+      <details id="weight-registration">
+        <summary>Withings developer app</summary>
+        <ol>
+          <li>Sign in to the <a href="https://developer.withings.com/dashboard/" target="_blank" rel="noreferrer">Withings Developer Dashboard</a> and create an application in development mode.</li>
+          <li>Set the callback URL to the exact address below.</li>
+        </ol>
+        <div class="metrics-copy"><code id="weight-callback"></code><button type="button" data-copy="weight-callback">Copy URL</button></div>
+        <form id="weight-form" autocomplete="off">
+          <label>Client ID<input id="weight-client-id" required autocomplete="off" spellcheck="false"></label>
+          <label>Client secret<input type="password" id="weight-client-secret" required autocomplete="off"></label>
+          <button class="primary" type="submit">Connect Withings</button>
+        </form>
+        <p class="small">Approve measurement access in the same browser. Windows encrypts your credentials on this PC.</p>
+      </details>
+    </div>
+  </section>
+  <div id="weight-data" hidden>
+    <div id="weight-range"></div>
+    <p id="weight-empty" class="sleep-empty" hidden></p>
+    <div id="weight-results" hidden>
+      <div id="weight-overview" class="sleep-overview"></div>
+      <section class="sleep-surface">
+        <h2>Weight over time</h2>
+        <div id="weight-chart"></div>
+      </section>
+      <details class="sleep-surface">
+        <summary>All weigh-ins</summary>
+        <div class="sleep-chart-scroll"><table class="sleep-table" id="weight-readings"></table></div>
+      </details>
+    </div>
+  </div>
+  <details id="weight-connection" class="sleep-surface" hidden>
+    <summary>Withings connection</summary>
+    <p class="small">Disconnecting stops syncs and keeps your readings.</p>
+    <div class="metrics-actions">
+      <button type="button" id="weight-renew">Reconnect</button>
+      <button type="button" id="weight-disconnect">Disconnect</button>
+    </div>
+  </details>
+</section>
+<section id="screen-time-page" class="metrics-page" hidden aria-label="Screen Time">
+  <header class="metrics-heading">
+    <h1>Screen Time</h1>
+    <div class="metrics-actions">
+      <label id="screen-time-device-label" hidden>Device<select id="screen-time-device"></select></label>
+      <button id="screen-time-refresh" type="button">Refresh</button>
+    </div>
+  </header>
+  <p id="screen-time-status" class="small" role="status"></p>
+  <details class="sleep-surface" id="screen-time-setup">
+    <summary>Set up iPhone shortcut</summary>
+    <p>Connect your iPhone to Tailscale and open this page in Safari. Test the connection from your phone before creating the shortcut.</p>
+    <div class="metrics-copy">
+      <code id="screen-time-endpoint"></code>
+      <button type="button" data-copy="screen-time-endpoint">Copy URL</button>
+      <button type="button" id="screen-time-test">Test connection</button>
+    </div>
+    <p class="small" id="screen-time-test-result" role="status"></p>
+    <ol>
+      <li>In <strong>Shortcuts</strong>, tap <strong>+</strong>. Add <strong>Get App &amp; Website Activity</strong> (also called <strong>Get App &amp; Website Data</strong>). Select your iPhone, <strong>Apps</strong> and <strong>Yesterday</strong>.</li>
+      <li>Add <strong>Get Text from Input</strong>. Tap its input and choose the blue <strong>Activity</strong> variable from the first action.</li>
+      <li>Add <strong>Get Contents of URL</strong> and paste the address above. Expand the action and choose <strong>POST</strong> and <strong>JSON</strong> for the request body. Add three <strong>Text</strong> fields.
+        <dl class="metrics-fields">
+          <dt>date</dt><dd><code>yesterday</code></dd>
+          <dt>device</dt><dd><code>iPhone</code></dd>
+          <dt>activity</dt><dd>Choose the blue <strong>Text</strong> variable from step 2.</dd>
+        </dl>
+      </li>
+      <li>Name the shortcut <strong>Export Screen Time</strong>. Tap ▶ and allow access. Return here and tap <strong>Refresh</strong> to check yesterday’s apps and times.</li>
+      <li>In <strong>Automation</strong>, tap <strong>+</strong> → <strong>Time of Day</strong>. Choose a daily time when your PC is on, select <strong>Run Immediately</strong>, then choose <strong>Export Screen Time</strong>.</li>
+    </ol>
+    <details>
+      <summary>Retry the last three days automatically</summary>
+      <p>Wrap the shortcut in <strong>Repeat 3 times</strong>. Inside the repeat, before Get App &amp; Website Activity, add <strong>Current Date</strong>, then <strong>Adjust Date</strong> to subtract <strong>Repeat Index</strong> days from Current Date. Add <strong>Format Date</strong> for the adjusted date with custom format <code>yyyy-MM-dd</code>.</p>
+      <p>Change Yesterday to <strong>Specified Day</strong> and choose <strong>Adjusted Date</strong>. In the JSON body, replace <code>yesterday</code> with the blue <strong>Formatted Date</strong> variable. Each run updates one day at a time, starting with yesterday.</p>
+    </details>
+  </details>
+  <div id="screen-time-data" hidden>
+    <div id="screen-time-range"></div>
+    <p id="screen-time-empty" class="sleep-empty" hidden>No exports for this period.</p>
+    <div id="screen-time-results" hidden>
+      <div id="screen-time-overview" class="sleep-overview"></div>
+      <section class="sleep-surface">
+        <h2>App time by day</h2>
+        <div id="screen-time-chart"></div>
+      </section>
+      <section class="sleep-surface">
+        <div class="sleep-night-heading">
+          <h2>Time by app</h2>
+          <label>Show<select id="screen-time-day"></select></label>
+        </div>
+        <p id="screen-time-total" class="small"></p>
+        <ol id="screen-time-apps"></ol>
+      </section>
+    </div>
+  </div>
 </section>
 <section id="restaurants-page" hidden aria-label="Restaurants">
 <header><span class="eyebrow">PLACES &amp; PLATES</span><h1>Restaurants</h1><p>Remember where you ate, what you tried, and what you both thought.</p></header>

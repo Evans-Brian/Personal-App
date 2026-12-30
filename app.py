@@ -13,6 +13,8 @@ from people import People
 from games import Games
 from oura import OuraStore
 from oura_sync import OuraSync
+from withings import WithingsSync
+from screen_time import ScreenTimeStore
 from sleep_analysis import analyze as analyze_sleep
 from bjj import BJJLibrary
 
@@ -62,7 +64,9 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
     if Path(database).resolve().is_relative_to(journal.vault):
         raise ValueError("Keep the SQLite database outside your Obsidian vault.")
     oura = OuraStore(database)
+    screen_time = ScreenTimeStore(oura)
     sync = None
+    withings = None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -95,7 +99,12 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
         def local_only(self):
             host = self.headers.get('Host')
             local_hosts = (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
-            return host in local_hosts and self.headers.get('Origin', f'http://{host}') == f'http://{host}'
+            return (self.headers.get('Tailscale-User-Login') is None and host in local_hosts
+                    and self.headers.get('Origin', f'http://{host}') == f'http://{host}')
+
+        def withings_setup_allowed(self):
+            # The browser must keep its OAuth cookie on the exact callback hostname.
+            return self.local_only() and self.headers.get('Host') == f'localhost:{self.server.server_port}'
 
         def serve_bjj_media(self, media_id):
             try:
@@ -188,6 +197,24 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.serve_bjj_media(url.path.removeprefix('/api/bjj/media/'))
                 if url.path == '/api/oura/status':
                     return self.respond(200, sync.status())
+                if url.path == '/api/withings/weight':
+                    return self.respond(200, {'status': withings.status(), 'readings': withings.readings(),
+                                              'setup_allowed': self.withings_setup_allowed()})
+                if url.path == '/api/withings/callback':
+                    if not self.withings_setup_allowed():
+                        return self.respond(403, {'error': 'Open Weight on this PC to connect Withings.'})
+                    query = parse_qs(url.query)
+                    cookie = SimpleCookie(self.headers.get('Cookie', '')).get('withings_state')
+                    withings.callback(query.get('state', [''])[0], cookie.value if cookie else '',
+                                      query.get('code', [''])[0])
+                    return self.respond(303, b'', headers={
+                        'Location': '/#weight',
+                        'Set-Cookie': 'withings_state=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/api/withings/callback'})
+                if url.path == '/api/screen-time':
+                    query = parse_qs(url.query)
+                    result = screen_time.read(query.get('start', [None])[0], query.get('end', [None])[0])
+                    result['endpoint'] = remote_origin + '/api/screen-time' if remote_origin else None
+                    return self.respond(200, result)
                 if url.path == '/api/oura/authorize':
                     target, cookie = sync.authorize(parse_qs(url.query).get('ticket', [''])[0])
                     return self.respond(303, b'', headers={'Location': target, 'Set-Cookie': f'oura_state={cookie}; HttpOnly; SameSite=Lax; Path=/api/oura/callback; Max-Age=600'})
@@ -213,6 +240,9 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 assets["/bjj.js"] = ("bjj.js", "text/javascript")
                 assets["/sleep.js"] = ("sleep.js", "text/javascript")
                 assets["/sleep.css"] = ("sleep.css", "text/css")
+                assets["/charts.js"] = ("charts.js", "text/javascript")
+                assets["/metrics.js"] = ("metrics.js", "text/javascript")
+                assets["/metrics.css"] = ("metrics.css", "text/css")
                 assets.update({f"/icon-{size}.png": (f"icon-{size}.png", "image/png") for size in (180,192,512)})
                 assets["/manifest.webmanifest"] = ("manifest.webmanifest", "application/manifest+json")
                 if url.path in assets:
@@ -241,10 +271,16 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(503, {'error': str(exc)})
                 except Exception:
                     return self.respond(503, {'error': 'Local transcription could not finish. Try recording again.'})
-            if not self.allowed() or self.headers.get("Content-Type") != "application/json":
+            if not self.allowed() or self.headers.get_content_type() != "application/json":
                 return self.respond(403, {"error": "Only same-origin JSON requests are accepted."})
-            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry', '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history', '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials'):
+            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry',
+                                 '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history',
+                                 '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials',
+                                 '/api/withings/connect', '/api/withings/sync', '/api/withings/disconnect',
+                                 '/api/screen-time'):
                 return self.respond(404, {"error": "Not found"})
+            if self.path in ('/api/withings/connect', '/api/withings/disconnect') and not self.withings_setup_allowed():
+                return self.respond(403, {'error': 'Open Weight on this PC to manage Withings.'})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 1_000_000:
@@ -252,6 +288,19 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected an entry object.")
+                if self.path == '/api/screen-time':
+                    return self.respond(200, screen_time.save(data))
+                if self.path == '/api/withings/connect':
+                    target, cookie = withings.begin(data.get('client_id'), data.get('client_secret'))
+                    return self.respond(200, {'url': target}, headers={
+                        'Set-Cookie': f'withings_state={cookie}; Max-Age=600; HttpOnly; SameSite=Lax; Path=/api/withings/callback'})
+                if self.path == '/api/withings/sync':
+                    if not withings.status()['connected']:
+                        return self.respond(400, {'error': 'Connect Withings on this PC first.'})
+                    return self.respond(202, {'started': withings.start_sync()})
+                if self.path == '/api/withings/disconnect':
+                    withings.disconnect()
+                    return self.respond(200, withings.status())
                 if self.path == '/api/people':
                     return self.respond(200, people.add(data))
                 if self.path == '/api/games':
@@ -297,11 +346,15 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
         def server_close(self):
             if sync:
                 sync.stop.set()
+            if withings:
+                withings.stop.set()
             super().server_close()
 
     server = LocalServer(("127.0.0.1", port), Handler)
     sync = OuraSync(oura, Path(database).parent / 'oura-secrets.bin', server.server_port)
     server.oura_sync = sync
+    withings = WithingsSync(oura, Path(database).parent / 'withings-secrets.bin', server.server_port)
+    server.withings_sync = withings
     return server
 
 
@@ -315,6 +368,7 @@ if __name__ == "__main__":
     args.vault = args.vault if args.vault is not None else configured_vault()
     server = make_server(args.vault, args.database, args.port, configured_remote(), args.bjj_library or configured_bjj_library(), sleep_start=configured_sleep_start())
     server.oura_sync.start_worker()
+    server.withings_sync.start_worker()
     print(f"Journal ready: http://127.0.0.1:{server.server_port} | Vault: {args.vault.resolve()}", flush=True)
     try:
         server.serve_forever()
