@@ -54,7 +54,43 @@ class MixedSleepTests(unittest.TestCase):
             self.assertEqual(night['heart_rate'], 60)
             self.assertEqual(night['period_count'], 2)
             self.assertFalse(night['overlapping_periods'])
+            self.assertEqual(night['overnight_awake_minutes'], 60)
             self.assertEqual(store.read_range('2026-10-22', '2026-10-22'), original)
+
+    def test_overnight_awake_excludes_edges_naps_and_unrecorded_gaps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = OuraStore(Path(folder) / 'oura.sqlite3')
+            ring = dict(measured(), sleep_phase_30_sec='4'*6 + '2'*100 + '4'*20 + '2'*470 + '4'*4,
+                        awake_time=900, total_sleep_duration=17100, latency=180)
+            nap = dict(measured(), id='nap', type='sleep', bedtime_start='2026-10-22T15:00:00-04:00',
+                       bedtime_end='2026-10-22T16:00:00-04:00', time_in_bed=3600, total_sleep_duration=3000,
+                       sleep_phase_30_sec='2'*50 + '4'*20 + '2'*50)
+            store.import_records('sleep', [ring, nap])
+            day = ring['day']
+            night, = analyze(store, start=day, end=day)['nights']
+            self.assertEqual(night['latency_minutes'], 3)
+            self.assertEqual(night['overnight_awake_minutes'], 10)
+            # The last two minutes of the ring session now precede more sleep. The gap is unknown.
+            extra = manual()
+            del extra['reported_awake_before_sleep']
+            store.import_records('sleep', [extra])
+            night, = analyze(store, start=day, end=day)['nights']
+            self.assertEqual(night['overnight_awake_minutes'], 12)
+            self.assertEqual(night['waso_minutes'], 10)
+
+    def test_reported_wake_totals_and_breaks_are_counted_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = OuraStore(Path(folder) / 'oura.sqlite3')
+            first = dict(manual('01:00', '06:00'), id='first', type='long_sleep', time_in_bed=18000,
+                         total_sleep_duration=15300, reported_awake_total_seconds=2700)
+            del first['reported_awake_before_sleep']
+            second = dict(manual('06:00', '08:00'), reported_awake_total_seconds=300, total_sleep_duration=6900,
+                          reported_awake_before_sleep={'start': '2026-10-22T05:20:00-04:00',
+                                                       'end': '2026-10-22T06:00:00-04:00', 'duration_seconds': 2400})
+            store.import_records('sleep', [first, second])
+            result = analyze(store, start=first['day'], end=first['day'])
+            self.assertEqual(result['nights'][0]['overnight_awake_minutes'], 50)
+            self.assertEqual(result['summary']['overnight_awake_minutes']['mean'], 50)
 
     def test_overlapping_sources_remain_visible_without_double_counting(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -64,6 +100,7 @@ class MixedSleepTests(unittest.TestCase):
             self.assertEqual(len(result['sessions']), 2)
             self.assertTrue(result['nights'][0]['overlapping_periods'])
             self.assertIsNone(result['nights'][0]['all_sleep_minutes'])
+            self.assertIsNone(result['nights'][0]['overnight_awake_minutes'])
             self.assertEqual(result['summary']['all_sleep_minutes']['n'], 0)
             self.assertEqual(result['monthly'][0]['asleep']['n'], 0)
             self.assertIsNone(result['comparison']['recent']['all_sleep_minutes']['mean'])
@@ -94,3 +131,4 @@ class MixedSleepTests(unittest.TestCase):
             self.assertEqual(result['coverage']['nights'], 1)
             self.assertEqual(result['nights'][0]['all_sleep_minutes'], 120)
             self.assertEqual(result['nights'][0]['main_period_count'], 0)
+            self.assertIsNone(result['nights'][0]['overnight_awake_minutes'])

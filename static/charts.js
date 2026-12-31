@@ -62,7 +62,7 @@
       series.forEach((line,i)=>{
         const value=row[line.key];
         dots[i].setAttribute('cx',px(index));
-        dots[i].setAttribute('cy',valid(value)?py(value):top);
+        dots[i].setAttribute('cy',valid(value)?py(value,i):top);
         dots[i].style.display=valid(value)?'':'none';
         const item=node('span',`${line.name}: ${valid(value)?(line.format||format)(value,row):'—'}`);
         item.style.setProperty('--color',line.color);
@@ -113,35 +113,59 @@
       chart(target,rows,series,{...options,initialIndex:index});
       target.querySelector(`button[data-series="${key}"]`).focus({preventScroll:true});
     };
-    const controls=legend(target,series,focus,onSelect);
+    const separateScales=options.separateScales;
+    const controls=separateScales?null:legend(target,series,focus,onSelect);
     const open=index=>enlargePlot(label,(box,selectedIndex)=>chart(box,rows,series,
       {...options,original:target,expanded:true,initialIndex:selectedIndex}),index);
-    plotTools(focus?controls:target,label,open,expanded);
+    plotTools(focus && controls?controls:target,label,open,expanded);
     const w=expanded?920:options.fitWidth?Math.max(280,Math.min(620,target.clientWidth)):620;
-    const h=expanded?370:w<480?190:230,l=expanded?75:57,r=12,t=15,b=32,plotW=w-l-r,plotH=h-t-b;
-    let [min,max]=domain || (zero ? [Math.min(0,...values),Math.max(...values)*1.08] :
-      [Math.floor(Math.min(...values)/30)*30,Math.ceil(Math.max(...values)/30)*30]);
-    if(max===min)max=min+1;
+    const h=separateScales?(expanded?450:290):(expanded?370:w<480?190:230);
+    const l=expanded?75:57,r=12,t=separateScales?30:15,b=32,plotW=w-l-r;
+    const bands=separateScales?lines.map(line=>({line,values:rows.map(row=>row[line.key]).filter(valid)})):[{values}];
+    const gap=separateScales?42:0,plotH=(h-t-b-gap*(bands.length-1))/bands.length;
     const svg=svgNode('svg',{viewBox:`0 0 ${w} ${h}`,role:'img','aria-label':label,class:'sleep-svg'});
     const dates=rows.map(row=>new Date(row[x]+'T12:00:00Z').getTime());
-    const xMin=Math.min(...dates),xMax=Math.max(...dates),px=index=>l+(xMax===xMin?plotW/2:(dates[index]-xMin)/(xMax-xMin)*plotW),py=value=>t+(max-value)/(max-min)*plotH;
-    for(let i=0;i<=4;i++){const value=min+(max-min)*i/4,y=py(value);svg.append(svgNode('line',{x1:l,x2:w-r,y1:y,y2:y,class:'grid'}),svgNode('text',{x:l-8,y:y+4,'text-anchor':'end'},axisFormat(value)));}
+    const xMin=Math.min(...dates),xMax=Math.max(...dates),px=index=>l+(xMax===xMin?plotW/2:(dates[index]-xMin)/(xMax-xMin)*plotW);
+    const scales=bands.map(({line,values},index)=>{
+      const top=t+index*(plotH+gap);
+      if(line){
+        svg.append(svgNode('rect',{x:l,y:top-24,width:10,height:10,rx:2,fill:line.color}),
+          svgNode('text',{x:l+16,y:top-15,class:'sleep-series-name'},line.name));
+        if(!values.length){
+          svg.append(svgNode('text',{x:w/2,y:top+plotH/2,'text-anchor':'middle'},'No recorded values'));
+          return ()=>top;
+        }
+      }
+      let [min,max]=line?.domain || domain || (zero ? [Math.min(0,...values),Math.max(...values)*1.08] :
+        [Math.floor(Math.min(...values)/30)*30,Math.ceil(Math.max(...values)/30)*30]);
+      if(max===min)max=min+1;
+      const scale=value=>top+(max-value)/(max-min)*plotH;
+      const ticks=separateScales?2:4;
+      for(let i=0;i<=ticks;i++){
+        const value=min+(max-min)*i/ticks,y=scale(value);
+        svg.append(svgNode('line',{x1:l,x2:w-r,y1:y,y2:y,class:'grid'}),
+          svgNode('text',{x:l-8,y:y+4,'text-anchor':'end'},axisFormat(value)));
+      }
+      return scale;
+    });
+    const py=(value,index)=>scales[separateScales?index:0](value);
     const last=rows.length-1,mid=Math.floor(last/2);
     for(const index of new Set([0,mid,last])){
       if(index!==0 && index!==last && Math.min(px(index)-l,w-r-px(index))<70)continue;
       const anchor=last===0?'middle':index===0?'start':index===last?'end':'middle';
       svg.append(svgNode('text',{x:px(index),y:h-6,'text-anchor':anchor},rows[index][x].slice(5)));
     }
-    for(const line of lines){
+    for(const [lineIndex,line] of lines.entries()){
       const group=svgNode('g',{'data-series':line.key,opacity:line.muted?0.2:1});
       let path='',previous=-1;
       rows.forEach((row,index)=>{
         const value=row[line.key];
         if(!valid(value)){previous=-1;return;}
-        path+=`${previous<0 || dates[index]-dates[previous]>gapDays*86400000?'M':'L'}${px(index)},${py(value)} `;
+        const y=py(value,lineIndex);
+        path+=`${previous<0 || dates[index]-dates[previous]>gapDays*86400000?'M':'L'}${px(index)},${y} `;
         previous=index;
         if(!line.dashed){
-          const dot=svgNode('circle',{cx:px(index),cy:py(value),r:2.4,fill:line.color});
+          const dot=svgNode('circle',{cx:px(index),cy:y,r:2.4,fill:line.color});
           dot.append(svgNode('title',{},`${row[x]} · ${line.name}: ${format(value)}`));
           group.append(dot);
         }

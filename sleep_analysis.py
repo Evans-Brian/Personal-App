@@ -140,6 +140,9 @@ def session(record):
                 result['longest_wake_minutes'] = max(lengths)
                 result['awakenings_5m'] = sum(value >= 5 for value in lengths)
     if result['data_source'] == 'manual':
+        reported_total = minutes(record.get('reported_awake_total_seconds'))
+        if reported_total is not None and reported_total <= duration / 60:
+            result['reported_awake_minutes'] = reported_total
         window = record.get('reported_sleep_window')
         if isinstance(window, dict) and not result['stages']:
             first, last = stamp(window.get('start')), stamp(window.get('end'))
@@ -155,6 +158,32 @@ def session(record):
         result['onset'] = (start + timedelta(minutes=result['latency_minutes'])).isoformat()
         result['onset_source'] = 'bedtime + reported latency'
     return result
+
+
+def overnight_awake_minutes(periods):
+    """Add known waking between sleep bouts, including explicitly reported breaks."""
+    observed = []
+    for index, period in enumerate(periods):
+        # A reported total may already include the individual awakenings.
+        awake = period.get('reported_awake_minutes', period['waso_minutes'])
+        if awake is not None:
+            observed.append(awake)
+        if index:
+            before = period['reported_awake_before_sleep']
+            if before:
+                # Count only the part outside the preceding recording.
+                start = max(stamp(before['start']), stamp(periods[index - 1]['out_of_bed']))
+                end = stamp(before['end'])
+                if end > start:
+                    observed.append((end - start).total_seconds() / 60)
+        # An awake edge on a ring recording is internal when sleep precedes or follows it.
+        if period['data_source'] == 'oura' and period['onset_source'] == 'sleep stages':
+            first, last = period['stages'][0], period['stages'][-1]
+            if index and first['stage'] == '4':
+                observed.append(first['end_seconds'] / 60)
+            if index + 1 < len(periods) and last['stage'] == '4':
+                observed.append((last['end_seconds'] - last['start_seconds']) / 60)
+    return round(sum(observed), 2) if observed else None
 
 
 def metadata(journal, day, period, marker):
@@ -182,7 +211,7 @@ def caffeine_log(habits):
     return None, legacy if isinstance(legacy, bool) else None
 
 
-METRICS = ('all_sleep_minutes', 'first_bedtime_clock', 'first_onset_clock', 'last_wake_clock',
+METRICS = ('all_sleep_minutes', 'overnight_awake_minutes', 'first_bedtime_clock', 'first_onset_clock', 'last_wake_clock',
            'asleep_minutes', 'in_bed_minutes', 'awake_minutes', 'waso_minutes', 'latency_minutes',
            'longest_wake_minutes', 'awakenings_5m', 'efficiency', 'hrv', 'heart_rate',
            'lowest_heart_rate', 'breathing_rate', 'deep_minutes', 'rem_minutes', 'light_minutes',
@@ -278,6 +307,9 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
         night['overlapping_periods'] = overlap
         night['all_sleep_minutes'] = (round(sum(item['asleep_minutes'] for item in periods), 2)
                                       if not overlap and all(item['asleep_minutes'] is not None for item in periods) else None)
+        # Short Oura naps stay separate from the overnight sleep and manual extensions.
+        overnight = [item for item in ordered if item in main or item['data_source'] == 'manual']
+        night['overnight_awake_minutes'] = None if overlap else overnight_awake_minutes(overnight)
         last_period = max(periods, key=lambda item: stamp(item['final_wake'] or item['out_of_bed']))
         night['first_bedtime'] = ordered[0]['bedtime']
         night['first_onset'] = ordered[0]['onset']
@@ -347,4 +379,4 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
             'coverage': {'nights': len(nights), 'stage_nights': sum(night['waso_minutes'] is not None for night in nights),
                          'calendar_days': (last-first).days+1,
                          'missing_days': (last-first).days+1-len(nights)},
-            'method': 'The timeline, total sleep, first recorded start/onset and last wake/end include every Oura and manual period on the assigned date. Overlapping recording windows are displayed separately and excluded from total-sleep summaries to avoid double counting. Unknown stages and unrecorded gaps are not guessed. Explicitly reported awake intervals are drawn separately. Awake, latency, stage, score and physiological trends retain the longest main session (or a manual session when no main session exists); they do not infer measurements for manual additions. Awakening counts use continuous runs of at least five minutes. Guessed awakening placements are excluded from hourly waking analysis. Times use each recorded UTC offset; stage timestamps keep the start offset on nights crossing an offset change. Ring estimates can miss quiet wakefulness.'}
+            'method': 'The timeline, total sleep, first recorded start/onset and last wake/end include every Oura and manual period on the assigned date. Overlapping recording windows are displayed separately and excluded from total-sleep summaries to avoid double counting. Unknown stages and unrecorded gaps are not guessed. Explicitly reported awake intervals are drawn separately. Awake overnight adds recorded awakenings and reported breaks between sleep periods. It excludes time before the first sleep and after the final wake-up. Main-session measurements use the longest main sleep or a manual session when no main session exists. Awakening counts use continuous runs of at least five minutes. Guessed awakening placements are excluded from hourly waking analysis. Times use each recorded UTC offset; stage timestamps keep the start offset on nights crossing an offset change. Ring estimates can miss quiet wakefulness.'}

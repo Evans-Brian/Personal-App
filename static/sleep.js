@@ -130,10 +130,29 @@
   function table(){const box=$('sleep-table');box.replaceChildren();const table=node('table',null,'sleep-table'),head=node('tr');for(const title of ['Night','First start','First onset','Last wake / end','Total asleep','Main awake in bed','Main awake during sleep','Main longest wake','Main latency','Main efficiency'])head.append(node('th',title));table.append(head);
     for(const night of [...data.nights].reverse()){const row=node('tr'),cell=node('td'),button=node('button',night.day);button.addEventListener('click',()=>selectNight(night.id,true));cell.append(button);row.append(cell);for(const value of [clock(night.first_bedtime),clock(night.first_onset),clock(night.last_wake),duration(night.all_sleep_minutes),mins(night.awake_minutes),mins(night.waso_minutes),mins(night.longest_wake_minutes),mins(night.latency_minutes),metric(night.efficiency,'%')])row.append(node('td',value));table.append(row);}box.append(table);
   }
+  function sleepContinuityChart(nights){
+    function elapsed(value){
+      const seconds=Math.round(value*60);
+      const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
+      return [hours && hours+'h',minutes && minutes+'m',seconds%60 && seconds%60+'s'].filter(Boolean).join(' ') || '0m';
+    }
+    function range(key){
+      const peak=Math.max(0,...nights.map(night=>night[key]).filter(valid));
+      const interval=peak>60?60:10;
+      return [0,Math.max(interval,Math.ceil(peak/interval)*interval)];
+    }
+    chart($('sleep-duration-chart'),nights,[
+      {key:'latency_minutes',name:'Time to fall asleep',color:colors.asleep,domain:range('latency_minutes')},
+      {key:'overnight_awake_minutes',name:'Awake overnight',color:colors.awake,domain:range('overnight_awake_minutes')}
+    ],{
+      label:'Falling asleep and staying asleep',format:elapsed,separateScales:true,fitWidth:true,
+      caption:'Each plot has its own scale. Awake overnight counts recorded waking between falling asleep and your final wake-up.'
+    });
+  }
   function render(){overview();const choices=$('sleep-night');choices.replaceChildren();for(const night of [...data.nights].reverse()){const option=node('option',night.day);option.value=night.id;choices.append(option);}if(!data.nights.some(item=>item.id===selected))selected=data.nights.at(-1)?.id;choices.value=selected||'';timeline();renderNight();
     const insights=$('sleep-insights');insights.replaceChildren();for(const text of data.insights)insights.append(node('p',text,'sleep-insight'));
     const monthly=node('table',null,'sleep-table'),heading=node('tr');for(const name of ['Month','Nights','Mean asleep','Mean awake during sleep','Mean latency'])heading.append(node('th',name));monthly.append(heading);for(const month of data.monthly){const row=node('tr');for(const value of [month.month,month.n,duration(month.asleep.mean),mins(month.awake.mean),mins(month.latency.mean)])row.append(node('td',value));monthly.append(row);}const monthlyScroll=node('div',null,'sleep-chart-scroll');monthlyScroll.append(monthly);insights.append(monthlyScroll);
-    chart($('sleep-duration-chart'),data.nights,[{key:'all_sleep_minutes',name:'Asleep · all periods',color:colors.asleep},{key:'awake_minutes',name:'Main: awake in bed',color:colors.awake},{key:'waso_minutes',name:'Main: awake during sleep',color:colors.onset}],{format:v=>`${Math.round(v)}m`,label:'Total sleep and main-session awake minutes by night'});
+    sleepContinuityChart(data.nights);
     const timing=data.nights.map(n=>({...n,wake_unwrapped:valid(n.last_wake_clock)?n.last_wake_clock+1440:null}));
     chart($('sleep-timing-chart'),timing,[{key:'first_bedtime_clock',name:'First start',color:colors.asleep},{key:'first_onset_clock',name:'First onset',color:colors.onset},{key:'wake_unwrapped',name:'Last wake / end',color:colors.wake}],{format:clockNumber,zero:false,label:'First recorded start, sleep onset and last wake by date'});
     chart($('sleep-wake-chart'),data.nights,[{key:'longest_wake_minutes',name:'Longest awakening',color:colors.awake},{key:'latency_minutes',name:'Latency',color:colors.asleep}],{format:v=>`${Math.round(v)}m`,label:'Longest awakening and time to fall asleep in minutes'});
