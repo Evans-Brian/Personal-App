@@ -89,6 +89,8 @@ The private BJJ search index never includes personal journal text or Oura data. 
 
 ### Sleep dashboard
 
+The four sleep trends share a date selector and a Daily or 7-day average view. The default averages time to fall asleep, overnight wake time, first sleep onset and final wake-up over the seven calendar days ending on each plotted date. Each measure uses its own recorded nights. Earlier nights can contribute to the first average within the analysis baseline. The view still shows only the selected dates. Clock averages account for midnight crossings.
+
 The Sleep tab shows a local, interactive overnight timeline from 10 p.m. to 2 p.m. the following day; trends for bedtime, estimated onset, final wake, time to fall asleep, overnight wake time, longest awakenings, stages, HR and HRV; and a selected-night view with awakening clock times and physiological samples. The timeline clips its display to that window without changing stored sleep periods or calculations. Date presets and custom ranges operate on imported records. The detailed table provides a textual alternative to charts. Missing nights create chart gaps and never become zero-valued sleep. Each metric shows its own sample count.
 
 Click a graph or its **Enlarge** button to open a larger chart. Values appear in a persistent readout when moving anywhere across the plot; touch users can tap, and keyboard users can use Left/Right or Home/End. The date and all plotted series are shown together. Enlarged views close with **Close**, Escape, or the backdrop. On narrow screens enlarged plots can scroll horizontally while their value readout stays visible. Trend charts, hourly awakening bars and nightly HR/HRV curves use the same interaction.

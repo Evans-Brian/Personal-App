@@ -15,4 +15,19 @@
 .sleep-svg{width:100%;height:auto;display:block;overflow:visible}.sleep-svg text{fill:var(--muted, #5c7066);font:11px system-ui}.sleep-svg .grid{stroke:var(--line, #e2e7e1);stroke-width:1}.sleep-svg path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.sleep-chart-caption{font-size:11px;line-height:1.5;color:var(--muted, #65736d)}.sleep-night-heading{display:flex;justify-content:space-between;gap:20px;align-items:start}.sleep-night-heading label{min-width:145px}.sleep-night-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:22px 0}.sleep-night-metrics span,.sleep-night-metrics strong{display:block}.sleep-night-metrics span{font-size:12px;color:var(--muted, #65736d)}.sleep-night-metrics strong{margin-top:7px;font-size:17px;font-variant-numeric:tabular-nums}.sleep-event{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line, #e2e7e1);padding:10px 0;font-size:14px}.sleep-event span{color:var(--muted, #65736d)}.sleep-insight{padding:12px 0;margin:0!important;border-bottom:1px solid var(--line, #e2e7e1);font-size:14px;line-height:1.65}.sleep-physiology-night{display:grid;grid-template-columns:1fr 1fr;gap:20px}.sleep-table{border-collapse:collapse;font-size:12px;white-space:nowrap;width:100%;margin-top:20px}.sleep-table th,.sleep-table td{text-align:left;padding:10px;border-bottom:1px solid var(--line, #e2e7e1)}.sleep-table th{font-weight:600;background:var(--surface-soft, #f3f6ef)}.sleep-table button{padding:3px 0;border:0;border-radius:0;text-decoration:underline;font-size:inherit}.sleep-empty{padding:30px 0;color:var(--muted, #65736d)}
 @media(max-width:700px){.sleep-chart-grid,.sleep-physiology-night{grid-template-columns:1fr;gap:0}.sleep-overview{grid-template-columns:1fr 1fr;gap:18px}.sleep-overview strong{font-size:25px}.sleep-surface{padding:18px}.sleep-night-heading{flex-direction:column}.sleep-night-metrics{grid-template-columns:1fr 1fr}.sleep-event{font-size:12px}.sleep-controls label{min-width:120px}.sleep-heading h1{font-size:42px}}
 .sleep-svg .sleep-series-name{fill:var(--ink, #283d37);font-size:13px;font-weight:600}
+.sleep-trend-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:24px 0 14px}
+.sleep-trend-header h2{margin:0;font-size:25px}
+.sleep-trend-mode{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line,#d5ded9);border-radius:12px;background:var(--surface-soft,#f0f5ee)}
+.sleep-trend-mode button{min-height:38px;padding:7px 14px;font-size:13px;border-color:transparent}
+.sleep-trend-mode button[aria-pressed=true]{font-weight:600;color:var(--on-accent,#fff);background:var(--accent,#345b47)}
+.sleep-trends .sleep-surface{position:relative}
+.sleep-trends .sleep-surface h3{margin:0 84px 16px 0;min-height:2.5em;font:normal 22px/1.25 Georgia,serif;text-wrap:balance}
+.sleep-trends .sleep-chart-tools{position:absolute;top:24px;right:24px;margin:0}
+.sleep-trends .sleep-chart-readout{display:grid;font-size:13px}
+.sleep-chart-dialog .sleep-trend-mode{margin-bottom:14px}
+@media(max-width:700px){
+  .sleep-trend-mode button{min-height:44px}
+  .sleep-trends .sleep-chart-tools{top:18px;right:18px}
+  .sleep-trends .sleep-surface h3{min-height:0;font-size:20px}
+}
 @media(max-width:700px){.sleep-chart-dialog{padding:16px;width:calc(100vw - 16px)}.sleep-dialog-heading h2{font-size:23px}.sleep-dialog-heading button{padding:8px}.sleep-chart-dialog .sleep-chart-readout{font-size:13px}.sleep-plot-scroll{overscroll-behavior-x:contain}}

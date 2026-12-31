@@ -260,12 +260,29 @@ def insights(nights, summary, comparison):
     return result
 
 
+def seven_day_average(nights):
+    """Use one value per recorded night in the seven calendar days ending on the last night."""
+    day = date.fromisoformat(nights[-1]['day'])
+    week = [night for night in nights if (day - date.fromisoformat(night['day'])).days < 7]
+    result = {'day': day.isoformat(), 'counts': {}}
+    for key in ('latency_minutes', 'overnight_awake_minutes', 'first_onset_clock', 'last_wake_clock'):
+        values = [night[key] for night in week if number(night[key]) is not None]
+        result['counts'][key] = len(values)
+        if values and key.endswith('_clock'):
+            # Keep adjacent clock times together across midnight, e.g. 23:50 and 00:10.
+            anchor = values[-1]
+            values = [anchor + (value - anchor + 720) % 1440 - 720 for value in values]
+        result[key] = round(mean(values), 2) if values else None
+    return result
+
+
 def analyze(store, journal=None, start=None, end=None, analysis_start=None):
     end = end or date.today().isoformat()
     start = start or (date.fromisoformat(end) - timedelta(days=89)).isoformat()
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     if first > last or (last - first).days > 6000:
         raise ValueError('Choose a sleep range of at most 6,000 days, with start before end.')
+    cutoff = date.min
     if analysis_start:
         cutoff = date.fromisoformat(analysis_start)
         if last < cutoff:
@@ -273,7 +290,9 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
         # Ignore data before the locally chosen baseline in every dashboard calculation.
         first = max(first, cutoff)
         start = first.isoformat()
-    records = store.read_range(start, end)
+    # Earlier nights supply the first moving averages only. Keep them outside the displayed range.
+    lookback = first - timedelta(days=min(6, (first - cutoff).days))
+    records = store.read_range(lookback.isoformat(), end)
     by_kind = {}
     sessions = []
     for row in records:
@@ -288,6 +307,7 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
     for item in sessions:
         days.setdefault(item['day'], []).append(item)
     nights = []
+    recent_nights = []
     for day, periods in sorted(days.items()):
         main = [item for item in periods if item['type'] == 'long_sleep']
         # Old records without a type are usable if they describe a genuine overnight interval.
@@ -317,6 +337,10 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
         night['first_bedtime_clock'] = clock_minutes(night['first_bedtime'], bedtime=True)
         night['first_onset_clock'] = clock_minutes(night['first_onset'], bedtime=True)
         night['last_wake_clock'] = clock_minutes(night['last_wake'])
+        recent_nights = recent_nights[-6:] + [night]
+        if day < start:
+            continue
+        night['seven_day_average'] = seven_day_average(recent_nights)
         night['bedtime_clock'] = clock_minutes(night['bedtime'], bedtime=True)
         night['onset_clock'] = clock_minutes(night['onset'], bedtime=True)
         night['wake_clock'] = clock_minutes(night['final_wake'] or night['out_of_bed'])
@@ -374,7 +398,8 @@ def analyze(store, journal=None, start=None, end=None, analysis_start=None):
         bins.append({'hour': hour, 'awake_minutes': round(sum(overlaps), 2)})
     return {'start': start, 'end': end, 'analysis_start': analysis_start,
             'inventory': store.inventory(start=analysis_start), 'nights': nights, 'monthly':monthly,
-            'sessions': sorted(sessions, key=lambda item: item['bedtime']), 'summary': summary,
+            'sessions': sorted((item for item in sessions if item['day'] >= start), key=lambda item: item['bedtime']),
+            'summary': summary,
             'comparison': comparison, 'wake_hours': bins, 'insights': insights(nights, summary, comparison),
             'coverage': {'nights': len(nights), 'stage_nights': sum(night['waso_minutes'] is not None for night in nights),
                          'calendar_days': (last-first).days+1,

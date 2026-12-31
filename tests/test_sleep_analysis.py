@@ -183,6 +183,44 @@ class SleepAnalysisTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Earlier data is ignored'):
                 analyze(store,start='2026-08-01',end='2026-09-07',analysis_start='2026-09-08')
 
+    def test_seven_day_trends_use_calendar_days_without_expanding_the_visible_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = OuraStore(Path(directory) / 'oura.sqlite3')
+            first = sleep(id='first', day='2024-12-27', bedtime_start='2024-12-26T23:40:00-05:00',
+                          bedtime_end='2024-12-27T00:40:00-05:00', latency=600, awake_time=600,
+                          total_sleep_duration=3000, sleep_phase_30_sec='4'*20 + '2'*100)
+            last = sleep(id='last', day='2025-01-02', bedtime_start='2025-01-01T23:50:00-05:00',
+                         bedtime_end='2025-01-02T00:50:00-05:00', latency=1200, awake_time=1800,
+                         total_sleep_duration=1800, sleep_phase_30_sec='4'*40 + '2'*20 + '4'*20 + '2'*40)
+            store.import_records('sleep', [first, last])
+            result = analyze(store, start=last['day'], end=last['day'])
+            night, = result['nights']
+            self.assertEqual([s['id'] for s in result['sessions']], ['last'])
+            self.assertEqual(result['summary']['latency_minutes']['mean'], 20)
+            week = night['seven_day_average']
+            self.assertEqual(week['latency_minutes'], 15)
+            self.assertEqual(week['overnight_awake_minutes'], 5)
+            self.assertEqual(week['first_onset_clock'] % 1440, 0)
+            self.assertEqual(week['last_wake_clock'] % 1440, 45)
+            self.assertEqual(week['counts']['latency_minutes'], 2)
+            restricted = analyze(store, start=last['day'], end=last['day'], analysis_start='2024-12-28')
+            self.assertEqual(restricted['nights'][0]['seven_day_average']['latency_minutes'], 20)
+
+    def test_seven_day_trends_skip_unknown_values_and_expire_old_measurements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = OuraStore(Path(directory) / 'oura.sqlite3')
+            store.import_records('sleep', [
+                sleep(id='old', day='2025-01-01', latency=1800),
+                sleep(id='known', day='2025-01-06', latency=0),
+                sleep(id='missing', day='2025-01-08', latency=None, sleep_phase_30_sec=None),
+            ])
+            night, = analyze(store, start='2025-01-08', end='2025-01-08')['nights']
+            week = night['seven_day_average']
+            self.assertEqual(week['latency_minutes'], 0)
+            self.assertEqual(week['counts']['latency_minutes'], 1)
+            self.assertEqual(week['counts']['last_wake_clock'], 2)
+            self.assertIsNone(night['latency_minutes'])
+
     def test_analysis_http_route_and_invalid_range(self):
         from app import make_server
         with tempfile.TemporaryDirectory() as directory:

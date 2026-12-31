@@ -130,31 +130,97 @@
   function table(){const box=$('sleep-table');box.replaceChildren();const table=node('table',null,'sleep-table'),head=node('tr');for(const title of ['Night','First start','First onset','Last wake / end','Total asleep','Main awake in bed','Main awake during sleep','Main longest wake','Main latency','Main efficiency'])head.append(node('th',title));table.append(head);
     for(const night of [...data.nights].reverse()){const row=node('tr'),cell=node('td'),button=node('button',night.day);button.addEventListener('click',()=>selectNight(night.id,true));cell.append(button);row.append(cell);for(const value of [clock(night.first_bedtime),clock(night.first_onset),clock(night.last_wake),duration(night.all_sleep_minutes),mins(night.awake_minutes),mins(night.waso_minutes),mins(night.longest_wake_minutes),mins(night.latency_minutes),metric(night.efficiency,'%')])row.append(node('td',value));table.append(row);}box.append(table);
   }
-  function sleepContinuityChart(nights){
-    function elapsed(value){
-      const seconds=Math.round(value*60);
-      const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
-      return [hours && hours+'h',minutes && minutes+'m',seconds%60 && seconds%60+'s'].filter(Boolean).join(' ') || '0m';
+  function elapsed(value){
+    const seconds=Math.round(value*60);
+    const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
+    return [hours && hours+'h',minutes && minutes+'m',seconds%60 && seconds%60+'s'].filter(Boolean).join(' ') || '0m';
+  }
+  const trendGroups=[
+    {
+      id:'sleep-duration-chart',label:'Falling asleep and staying asleep',format:elapsed,
+      caption:'Awake overnight adds recorded waking between falling asleep and your final wake-up.',
+      series:[
+        {key:'latency_minutes',name:'Time to fall asleep',color:colors.asleep},
+        {key:'overnight_awake_minutes',name:'Awake overnight',color:colors.awake}
+      ]
+    },
+    {
+      id:'sleep-timing-chart',label:'Sleep onset and wake-up',format:clockNumber,
+      caption:'Fell asleep marks your first sleep onset. Final wake-up uses the last recorded wake or end time.',
+      series:[
+        {key:'first_onset_clock',name:'Fell asleep',color:colors.onset},
+        {key:'last_wake_clock',name:'Final wake-up',color:colors.wake}
+      ]
     }
-    function range(key){
-      const peak=Math.max(0,...nights.map(night=>night[key]).filter(valid));
+  ];
+  let trendMode='average', trendDay=null, trendPlots=[];
+  const modeControl=$('sleep-trend-mode');
+
+  function trendDomain(values,isClock){
+    if(!values.length)return;
+    const peak=Math.max(...values);
+    if(!isClock){
       const interval=peak>60?60:10;
       return [0,Math.max(interval,Math.ceil(peak/interval)*interval)];
     }
-    chart($('sleep-duration-chart'),nights,[
-      {key:'latency_minutes',name:'Time to fall asleep',color:colors.asleep,domain:range('latency_minutes')},
-      {key:'overnight_awake_minutes',name:'Awake overnight',color:colors.awake,domain:range('overnight_awake_minutes')}
-    ],{
-      label:'Falling asleep and staying asleep',format:elapsed,separateScales:true,fitWidth:true,
-      caption:'Each plot has its own scale. Awake overnight counts recorded waking between falling asleep and your final wake-up.'
+    const low=Math.min(...values);
+    const center=Math.round((low+peak)/60)*30;
+    const half=Math.max(30,Math.ceil(Math.max(peak-center,center-low)/30)*30);
+    return [center-half,center+half];
+  }
+  function inspectTrend(index){
+    trendDay=data.nights[index].day;
+    for(const plot of trendPlots)plot?.select(index);
+  }
+  function setTrendMode(mode){
+    if(!mode || mode===trendMode)return;
+    trendMode=mode;
+    for(const button of document.querySelectorAll('[data-sleep-mode]')){
+      button.setAttribute('aria-pressed',String(button.dataset.sleepMode===mode));
+    }
+    if(data)renderSleepTrends();
+  }
+  modeControl.addEventListener('click',event=>setTrendMode(event.target.dataset.sleepMode));
+
+  function drawTrend(target,group,expanded=false){
+    const average=trendMode==='average';
+    const rows=average?data.nights.map(night=>({
+      ...night.seven_day_average,day:night.day,label:'7-day average ending '+night.day
+    })):data.nights;
+    const selectedIndex=rows.findIndex(row=>row.day===trendDay);
+    const series=group.series.map(line=>({
+      ...line,
+      domain:trendDomain(rows.map(row=>row[line.key]).filter(valid),group.format===clockNumber),
+      format(value,row){
+        const count=average && row.counts?.[line.key];
+        const text=group.format(value);
+        return count && count<7 ? `${text} (${count} ${count===1?'night':'nights'})` : text;
+      }
+    }));
+    return chart(target,rows,series,{
+      label:group.label,format:group.format,fitWidth:true,separateScales:true,expanded,
+      initialIndex:selectedIndex<0?rows.length-1:selectedIndex,onInspect:inspectTrend,
+      caption:group.caption,
+      drawExpanded(box,index){
+        inspectTrend(index);
+        const controls=modeControl.cloneNode(true), content=node('div');
+        controls.removeAttribute('id');
+        box.replaceChildren(controls,content);
+        controls.addEventListener('click',event=>{
+          setTrendMode(event.target.dataset.sleepMode);
+          drawTrend(content,group,true);
+        });
+        drawTrend(content,group,true);
+      }
     });
+  }
+  function renderSleepTrends(){
+    trendPlots=trendGroups.map(group=>drawTrend($(group.id),group));
   }
   function render(){overview();const choices=$('sleep-night');choices.replaceChildren();for(const night of [...data.nights].reverse()){const option=node('option',night.day);option.value=night.id;choices.append(option);}if(!data.nights.some(item=>item.id===selected))selected=data.nights.at(-1)?.id;choices.value=selected||'';timeline();renderNight();
     const insights=$('sleep-insights');insights.replaceChildren();for(const text of data.insights)insights.append(node('p',text,'sleep-insight'));
     const monthly=node('table',null,'sleep-table'),heading=node('tr');for(const name of ['Month','Nights','Mean asleep','Mean awake during sleep','Mean latency'])heading.append(node('th',name));monthly.append(heading);for(const month of data.monthly){const row=node('tr');for(const value of [month.month,month.n,duration(month.asleep.mean),mins(month.awake.mean),mins(month.latency.mean)])row.append(node('td',value));monthly.append(row);}const monthlyScroll=node('div',null,'sleep-chart-scroll');monthlyScroll.append(monthly);insights.append(monthlyScroll);
-    sleepContinuityChart(data.nights);
-    const timing=data.nights.map(n=>({...n,wake_unwrapped:valid(n.last_wake_clock)?n.last_wake_clock+1440:null}));
-    chart($('sleep-timing-chart'),timing,[{key:'first_bedtime_clock',name:'First start',color:colors.asleep},{key:'first_onset_clock',name:'First onset',color:colors.onset},{key:'wake_unwrapped',name:'Last wake / end',color:colors.wake}],{format:clockNumber,zero:false,label:'First recorded start, sleep onset and last wake by date'});
+    renderSleepTrends();
     chart($('sleep-wake-chart'),data.nights,[{key:'longest_wake_minutes',name:'Longest awakening',color:colors.awake},{key:'latency_minutes',name:'Latency',color:colors.asleep}],{format:v=>`${Math.round(v)}m`,label:'Longest awakening and time to fall asleep in minutes'});
     chart($('sleep-physiology-chart'),data.nights,[{key:'heart_rate',name:'Heart rate (bpm)',color:colors.asleep},{key:'hrv',name:'HRV (ms)',color:colors.hrv}],{format:v=>String(Math.round(v)),label:'Average sleeping heart rate in bpm and HRV in milliseconds'});
     chart($('sleep-stages-chart'),data.nights,[{key:'deep_minutes',name:'Deep',color:colors.deep},{key:'light_minutes',name:'Light',color:colors.light},{key:'rem_minutes',name:'REM',color:colors.rem}],{format:v=>`${Math.round(v)}m`,label:'Deep, light and REM sleep minutes by night'});
