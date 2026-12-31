@@ -582,6 +582,8 @@ async function load() {
   finally { controls(false); }
 }
 function mayLeave() { return !dirty || storeDraft() || confirm('Draft recovery failed. Leave without saving your changes?'); }
+// The metrics script replaces this reload once the dashboard can refresh its data.
+el('screen-time-refresh').onclick = () => window.location.reload();
 el('date').addEventListener('change',()=>{if(mayLeave()) load(); else if(entry) el('date').value=entry.date;});
 for(const [id,offset] of [['previous-day',-1],['next-day',1]]){
   el(id).addEventListener('click',()=>{

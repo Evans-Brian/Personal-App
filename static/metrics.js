@@ -1,7 +1,7 @@
 /* Withings and Screen Time use calendar dates, including the hours before 2 a.m. */
 (() => {
   const $ = id => document.getElementById(id);
-  const {chart} = window.JournalCharts;
+  const chart = window.JournalCharts?.chart;
   const dayKey = date => [date.getFullYear(), date.getMonth()+1, date.getDate()]
     .map(value => String(value).padStart(2,'0')).join('-');
   const dayLabel = day => new Date(day+'T12:00:00').toLocaleDateString(undefined,
@@ -60,6 +60,13 @@
     const status = $(page+'-status');
     status.textContent = text;
     status.classList.toggle('error',error);
+  }
+  function drawChart(target,rows,series,options) {
+    if (!chart) {
+      target.replaceChildren(element('p','The chart didn’t load. Reload the page to try again.'));
+      return;
+    }
+    chart(target,rows,series,options);
   }
   function overview(page,items) {
     const box = $(page+'-overview');
@@ -125,7 +132,7 @@
     const values = rows.flatMap(row => [row.kg,row.average]);
     const min = Math.min(...values), max = Math.max(...values);
     const padding = Math.max(0.2,(max-min)*0.1);
-    chart($('weight-chart'),rows,[
+    drawChart($('weight-chart'),rows,[
       {key:'kg',name:'Last weigh-in',color:'var(--chart-asleep, #355977)'},
       {key:'average',name:'7-day average',color:'var(--chart-wake, #345b47)'}
     ],{
@@ -353,7 +360,7 @@
     }
     const title = name+' by day';
     $('screen-time-chart-title').textContent = title;
-    chart($('screen-time-chart'),trend,lines,{
+    drawChart($('screen-time-chart'),trend,lines,{
       label:title,format:duration,fitWidth:true,axisFormat:compactTime,focus:screenFocus,
       caption:'The 7-day average follows the highlighted line and uses recorded days in the week ending on each date.'
     });
@@ -365,6 +372,7 @@
   }
   async function loadScreen() {
     const id = ++screenRequest;
+    message('screen-time','Loading Screen Time…');
     const start = screenRange.start.value;
     // Include the six preceding days for the first visible average only.
     const lookback = new Date(start+'T12:00:00');
@@ -406,7 +414,7 @@
     showAllCategories = !showAllCategories;
     renderScreen();
   };
-  $('screen-time-refresh').onclick = loadScreen;
+  if (chart) $('screen-time-refresh').onclick = loadScreen;
   $('screen-time-test').onclick = async () => {
     const result = $('screen-time-test-result');
     result.textContent = 'Checking connection…';
