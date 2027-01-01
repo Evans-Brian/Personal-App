@@ -262,10 +262,11 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 for name in ('icons.js', 'task-board.js', 'workspace.js', 'reviews.js', 'workspace.css'):
                     assets['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
                 assets.update({f"/icon-{size}.png": (f"icon-{size}.png", "image/png") for size in (180,192,512)})
+                assets["/favicon.svg"] = ("favicon.svg", "image/svg+xml")
                 assets["/manifest.webmanifest"] = ("manifest.webmanifest", "application/manifest+json")
                 if url.path in assets:
                     name, mime = assets[url.path]
-                    return self.respond(200, (ROOT / "static" / name).read_bytes(), mime if mime == "image/png" else mime + "; charset=utf-8")
+                    return self.respond(200, (ROOT / "static" / name).read_bytes(), mime if mime.startswith("image/") else mime + "; charset=utf-8")
                 self.respond(404, {"error": "Not found"})
             except (ValueError, OSError, RuntimeError) as exc:
                 self.respond(400, {"error": str(exc)})
