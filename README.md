@@ -119,6 +119,8 @@ Weight defaults to pounds. The display switch remembers the unit in this browser
 
 ## iPhone Screen Time
 
+Screen Time opens on the last seven complete calendar days through yesterday, matching the daily shortcut. The date picker also offers longer ranges and custom dates. **Set up iPhone shortcut** is below the dashboard.
+
 Open **Screen Time** over the configured private Tailscale address on your iPhone. Tap **Test connection** to check the POST endpoint without saving data. **Set up iPhone shortcut** shows the phone steps and the exact URL. Use the Screen Time action **Get App & Website Activity** (also called **Get App & Website Data**) with your iPhone, Apps and Yesterday. Check that its text includes app durations before scheduling it. The iPhone needs Tailscale access and the PC must be running when the automation fires.
 
 Send JSON to `POST /api/screen-time` using the normal private Tailscale account. A complete daily export uses one of these formats.
@@ -212,6 +214,12 @@ Date defaults use a 2 a.m. cutoff in the viewing device's local time. From midni
 The BJJ player's **Full screen** button sits below the video, outside the phone's hold-to-speed-up region. It uses standard fullscreen where available and the [native video fullscreen API on iPhone](https://developer.apple.com/documentation/webkit/delivering-video-content-for-safari). If the browser refuses native fullscreen, the player fills the available browser viewport with an exit button; Escape also closes this view. Search timestamps and saved notes reuse a loaded volume instead of restarting its stream and downloading the transcript again. New streams request the selected timestamp immediately; a timestamp of zero starts at zero, while opening a volume from the library still resumes its saved position. Transcript failures do not block playback. Media remains private and is not added to Git.
 
 
+
+## Daily check-ins
+
+**Morning walk** saves immediately for the selected journal date, from either Morning or Evening. It updates the `morning_walk` property of the note without submitting either draft. An untouched date has no walk value.
+
+In Evening, check **Did you drink alcohol today?** below caffeine to choose an approximate number of drinks or leave it at **Not sure**. Save the evening entry to keep it. Clearing the checkbox clears the amount. Both values are stored with the evening habits, and editing other fields leaves older entries unmarked.
 
 ## Morning plans and evening progress
 The morning view puts Priority Tasks and Secondary Tasks directly after the carry-forward queue, before yesterday's reflection and today's reflection prompts. Priority Tasks starts with four single-line entries, saved as Markdown bullets. Existing answers with up to four nonempty lines open in these fields; longer/custom answers remain in the Markdown editor without truncation. Display order does not change the saved Markdown section order. Save the morning entry before reviewing it in the evening. The evening check-in saves standard Markdown task checkboxes and preserves earlier checklist items if morning plans later change. Sleep-interruption questions are no longer shown each morning; earlier saved sleep metadata is preserved when editing old notes, and new notes do not collect it.

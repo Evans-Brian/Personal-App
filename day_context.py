@@ -4,6 +4,37 @@ import json
 import re
 
 
+FRONTMATTER = re.compile(r'\A---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|\Z)', re.M)
+WALK_FIELD = re.compile(r'^morning_walk:[ \t]*(true|false)(?=[ \t]*(?:#[^\r\n]*)?\r?$)', re.M)
+
+
+def morning_walk(text):
+    front = FRONTMATTER.match(text)
+    field = front and WALK_FIELD.search(front[1])
+    return field[1] == 'true' if field else None
+
+
+def set_morning_walk(text, checked):
+    """Update only the day-level flag, outside both independently edited sections."""
+    if not isinstance(checked, bool):
+        raise ValueError('Morning walk must be true or false.')
+    front = FRONTMATTER.match(text)
+    if not front:
+        raise ValueError('The journal needs valid frontmatter to save a morning walk.')
+    old = front[1]
+    value = json.dumps(checked)
+    field = WALK_FIELD.search(old)
+    keys = re.findall(r'^morning_walk[ \t]*:', old, re.M)
+    if keys:
+        if len(keys) != 1 or not field:
+            raise ValueError('Check the morning_walk field in Obsidian before changing it.')
+        new = old[:field.start(1)] + value + old[field.end(1):]
+    else:
+        newline = '\r\n' if text.startswith('---\r\n') else '\n'
+        new = old + 'morning_walk: ' + value + newline
+    return text[:front.start(1)] + new + text[front.end(1):]
+
+
 def day_context(day):
     target = date.fromisoformat(day)
     holidays = []
@@ -34,7 +65,7 @@ def add_day_context(text, day):
     block = 'journal_calendar:'+newline
     for key, value in day_context(day).items():
         block += '  '+key+': '+json.dumps(value, ensure_ascii=False)+newline
-    front = re.match(r'\A---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|\Z)', text, re.M)
+    front = FRONTMATTER.match(text)
     if not front:
         if text.startswith('---'):
             raise ValueError('Repair the YAML frontmatter before saving calendar metadata.')

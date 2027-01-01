@@ -273,7 +273,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(503, {'error': 'Local transcription could not finish. Try recording again.'})
             if not self.allowed() or self.headers.get_content_type() != "application/json":
                 return self.respond(403, {"error": "Only same-origin JSON requests are accepted."})
-            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry',
+            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry', '/api/morning-walk',
                                  '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history',
                                  '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials',
                                  '/api/withings/connect', '/api/withings/sync', '/api/withings/disconnect',
@@ -288,6 +288,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected an entry object.")
+                if self.path == '/api/morning-walk':
+                    return self.respond(200, journal.save_morning_walk(data.get('date'), data.get('checked'), data.get('revision')))
                 if self.path == '/api/screen-time':
                     return self.respond(200, screen_time.save(data))
                 if self.path == '/api/screen-time/category':

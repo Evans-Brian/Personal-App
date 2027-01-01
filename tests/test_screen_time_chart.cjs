@@ -36,3 +36,26 @@ assert.equal(first.remainingAverage, 900);
 assert.equal(later.averageCount, 1);
 assert.equal(later.filteredAverage, 300);
 assert.equal(later.remainingAverage, 900);
+
+const html = fs.readFileSync('static/index.html','utf8');
+assert.ok(html.indexOf('id="screen-time-setup"') > html.indexOf('id="screen-time-apps"'));
+function rangeFor(page) {
+  const field = () => ({addEventListener(){}});
+  const fields = {start:field(),end:field(),range:{...field(),add(option){this.extra=option;}}};
+  const form = {...field(),elements:fields};
+  const $ = id => id==='metrics-range' ? {content:{firstElementChild:{cloneNode:()=>form}}} : {append(){}};
+  class Clock extends Date {constructor(...args){super(...(args.length?args:[2027,0,4,8]));}}
+  const rangeForm = vm.runInNewContext([
+    source.slice(source.indexOf('  const dayKey ='), source.indexOf('  const dayLabel =')),
+    source.slice(source.indexOf('  function rangeForm('),source.indexOf('  let unit =')), 'rangeForm'
+  ].join('\n'),{$,Date:Clock,Option:class {constructor(name,value){this.value=value;}}});
+  const preset = source.match(new RegExp("rangeForm\\('"+page+"','(\\d+)'"))[1];
+  return rangeForm(page,preset,()=>{});
+}
+const screen = rangeFor('screen-time'), weight = rangeFor('weight');
+assert.equal(screen.range.extra.value,'7');
+assert.equal(screen.range.value,'7');
+assert.equal(screen.start.value,'2026-12-28');
+assert.equal(screen.end.value,'2027-01-03');
+assert.equal(weight.range.value,'90');
+assert.equal(weight.end.value,'2027-01-04');

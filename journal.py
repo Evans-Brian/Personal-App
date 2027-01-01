@@ -9,7 +9,7 @@ import threading
 import json
 from urllib.parse import unquote
 from task_history import archive, evening_tasks, plans as morning_plans
-from day_context import day_context, add_day_context
+from day_context import day_context, add_day_context, morning_walk, set_morning_walk
 from migrate_evening_prompts import COMBINED_PROMPT, normalize_text as combine_evening_prompts
 from migrate_weekend_work_habits import normalize_text as remove_weekend_work_habits
 from evening_feelings import NEGATIVE_PROMPT, with_negative_feelings, negative_answer
@@ -164,7 +164,7 @@ class Journal:
                     jo.update(value)
             except (ValueError, TypeError):
                 pass
-        return {"jo": jo, "date": day, "revision": sha256(raw).hexdigest(), "sections": sections,
+        return {"jo": jo, "morning_walk": morning_walk(text), "date": day, "revision": sha256(raw).hexdigest(), "sections": sections,
                 "exists": path.exists(), "path": str(path), "markdown": text, "calendar": day_context(day)}
 
     @staticmethod
@@ -179,6 +179,37 @@ class Journal:
         following = re.search(r"^#{1,2} ", text[start:], re.M)
         return start, start + following.start() if following else len(text)
 
+    def _editable_note(self, day, revision):
+        current = self.read(day)
+        if revision != current["revision"]:
+            raise Conflict("This note changed since you opened it. Copy your draft, then reload to review the latest note.")
+        if not current["exists"]:
+            current["markdown"] = f"---\ndate: {day}\ntype: journal\ntags:\n  - journal\n---\n\n# {day}\n\n"
+        return current
+
+    def _write_note(self, day, text, revision):
+        path = self.path(day)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".journal-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if self.read(day)["revision"] != revision:
+                raise Conflict("The note changed during saving. Your draft has not overwritten it.")
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return self.read(day)
+
+    def save_morning_walk(self, day, checked, revision):
+        with self.lock:
+            current = self._editable_note(day, revision)
+            text = add_day_context(current["markdown"], day)
+            return self._write_note(day, set_morning_walk(text, checked), revision)
+
     def save(self, day, period, content, revision):
         if period not in PROMPTS or not isinstance(content, str):
             raise ValueError("Invalid journal section.")
@@ -187,17 +218,13 @@ class Journal:
         if len(content) > 200_000 or re.search(r"^#{1,2} ", content, re.M):
             raise ValueError("Use level-three headings (###) within an entry; maximum 200,000 characters.")
         with self.lock:
-            current = self.read(day)
-            if revision != current["revision"]:
-                raise Conflict("This note changed since you opened it. Copy your draft, then reload to review the latest note.")
+            current = self._editable_note(day, revision)
             if period == 'evening':
                 # Older clients omitting the new question must not erase its saved answer.
                 content = with_negative_feelings(content, negative_answer(current['sections']['evening']))
                 if len(content) > 200_000:
                     raise ValueError('Journal sections may contain at most 200,000 characters.')
             text = current["markdown"]
-            if not current["exists"]:
-                text = f"---\ndate: {day}\ntype: journal\ntags:\n  - journal\n---\n\n# {day}\n\n"
             start, end = self.bounds(text, period)
             newline = "\r\n" if "\r\n" in text else "\n"
             body = content.replace("\r\n", "\n").rstrip().replace("\n", newline) + newline * 2
@@ -206,21 +233,7 @@ class Journal:
             else:
                 text = text[:start] + body + text[end:]
             text = add_day_context(text, day)
-            path = self.path(day)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd, temporary = tempfile.mkstemp(prefix=".journal-", suffix=".tmp", dir=path.parent)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-                    handle.write(text)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                if self.read(day)["revision"] != revision:
-                    raise Conflict("The note changed during saving. Your draft has not overwritten it.")
-                os.replace(temporary, path)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
-            result = self.read(day)
+            result = self._write_note(day, text, revision)
             try:
                 archive(self, write=True)
             except (ValueError, OSError) as exc:

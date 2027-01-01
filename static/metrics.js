@@ -81,11 +81,15 @@
     const form = $('metrics-range').content.firstElementChild.cloneNode(true);
     $(page+'-range').append(form);
     const fields = form.elements;
+    if (page==='screen-time') fields.range.add(new Option('Last 7 days','7'),0);
     fields.range.value = days;
     function dates() {
       const preset = fields.range.value;
       if (preset === 'custom') return;
-      const end = new Date(), start = new Date(end);
+      const end = new Date();
+      // The daily shortcut exports yesterday, so end the week at the last complete day.
+      if (page==='screen-time' && preset==='7') end.setDate(end.getDate()-1);
+      const start = new Date(end);
       if (preset === 'all') start.setFullYear(2000,0,1);
       else start.setDate(start.getDate() - Number(preset) + 1);
       fields.start.value = dayKey(start);
@@ -104,7 +108,7 @@
       update();
     });
     dates();
-    return fields;
+    return {range:fields.range,start:fields.start,end:fields.end,dates};
   }
 
   let unit = 'lb', weights = [], weightTimer, weightRequest = 0;
@@ -213,7 +217,7 @@
   let exports = [], screenRequest = 0, categoryNames = [], category = '', showAllCategories = false;
   let visibleStart = '';
   const screenFocus = {key:'filtered',average:false};
-  const screenRange = rangeForm('screen-time','30',loadScreen);
+  const screenRange = rangeForm('screen-time','7',loadScreen);
   const device = $('screen-time-device'), dayChoice = $('screen-time-day');
   const compactTime = seconds => duration(seconds < 60 ? seconds : Math.round(seconds/60)*60);
   const share = (value,total) => total ? (100*value/total).toFixed(1)+'%' : '0%';
@@ -373,6 +377,7 @@
   async function loadScreen() {
     const id = ++screenRequest;
     message('screen-time','Loading Screen Time…');
+    if (screenRange.range.value==='7') screenRange.dates();
     const start = screenRange.start.value;
     // Include the six preceding days for the first visible average only.
     const lookback = new Date(start+'T12:00:00');

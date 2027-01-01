@@ -125,6 +125,24 @@ function caffeinePicker(parent,habits){
   }
   box.append(label,hint,input,choices,status);parent.append(box);refresh();
 }
+function showIntake(habits){
+  el('caffeine-field').replaceChildren();
+  caffeinePicker(el('caffeine-field'),habits);
+  const drank=el('drank-alcohol'),amount=el('alcohol-amount');
+  drank.checked=habits.drank_alcohol===true;
+  drank.dataset.edited='false';
+  el('drink-count').hidden=!drank.checked;
+  amount.value=drank.checked ? habits.alcohol_amount || '' : '';
+  if(amount.selectedIndex<0)amount.value='';
+  drank.onchange=()=>{
+    el('drink-count').hidden=!drank.checked;
+    if(!drank.checked)amount.value='';
+    drank.dataset.edited='true';
+    changed();
+  };
+  amount.onchange=()=>{drank.dataset.edited='true';changed();};
+}
+
 function enableEveningTaskDrag(list, dropTask) {
   let drag=null, target=null, frame=0;
 
@@ -212,9 +230,18 @@ function content() {
   }
   const prefix=period==='evening'?JournalPlans.serialize(reviewTasks.map((t,i)=>({...t,done:el(`plan-done-${i}`).checked})))+`### Daily ratings\n\nDay satisfaction: ${el('rating-good').value || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${el('rating-productive').value || 'unrated'}\nProductivity scale: 10\n\n`:'';
   // Retain historical morning metadata without collecting a new daily sleep report.
-  const metadata=period==='morning'?JournalPlans.sleep(el('entry').value).metadata:JournalPlans.serializeHabits(JournalPlans.workHabits(
-    el('last-caffeine-intake').dataset.edited==='true'?JournalPlans.withCaffeine(JournalPlans.habits(el('entry').value).value,el('last-caffeine-intake').dataset.intake):JournalPlans.habits(el('entry').value).value,
-    entry.date))+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
+  let metadata;
+  if(period==='morning')metadata=JournalPlans.sleep(el('entry').value).metadata;
+  else{
+    let habits=JournalPlans.workHabits(JournalPlans.habits(el('entry').value).value,entry.date);
+    const caffeine=el('last-caffeine-intake'),drank=el('drank-alcohol');
+    if(caffeine.dataset.edited==='true')habits=JournalPlans.withCaffeine(habits,caffeine.dataset.intake);
+    if(drank.dataset.edited==='true'){
+      habits.drank_alcohol=drank.checked;
+      habits.alcohol_amount=drank.checked ? el('alcohol-amount').value || null : null;
+    }
+    metadata=JournalPlans.serializeHabits(habits)+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
+  }
   return (period==='morning'?'<!-- carry-review: '+encodeURIComponent(JSON.stringify(carryChoices))+' -->\n':'')+prefix+parts.map((p,i)=>{
     let answer;
     if(period==='morning' && (i===1 || i===2)){
@@ -241,10 +268,9 @@ function showEditor(text, preferGuided=true) {
   parts=parsePrompts(text) || []; guided=preferGuided && parts.length===prompts[period].length;
   el('guided').replaceChildren();
   el('plan-review').replaceChildren();
+  el('evening-intake').hidden=!guided || period!=='evening';
   if(guided && period==='evening'){
-    caffeinePicker(el('plan-review'),JournalPlans.habits(text).value);
-  }
-  if(guided && period==='evening'){
+    showIntake(JournalPlans.habits(text).value);
     const deferred=JournalPlans.review(entry.sections.morning).choices;
     reviewTasks=JournalPlans.reconcile(JournalPlans.morning(entry.sections.morning),JournalPlans.split(text).tasks).filter(task=>{
       const decision=deferred[entry.date+':'+(task.original || task.text)];
@@ -559,8 +585,10 @@ function renderCarryover(){
 function changed(){dirty=true;if(storeDraft())status('Draft saved in this browser · not yet saved to your vault');}
 el('date').value = JournalPlans.journalDay(initialNow);
 function status(message, error=false) { el('status').textContent=message; el('status').className=error?'error':''; }
-function controls(value) { busy=value; for(const id of ['date','previous-day','next-day','morning','evening','save','reload','entry']) el(id).disabled=value || (!entry && ['save','entry'].includes(id)); for(const area of document.querySelectorAll('#guided textarea, #guided input, #guided button, #plan-review input, #plan-review select, #plan-review button, #carryover button')) area.disabled=value || !entry; el('mode').disabled=value || !entry || (!guided && !parsePrompts(el('entry').value)); renderCarryover(); }
+function controls(value) { busy=value; for(const id of ['date','previous-day','next-day','morning','evening','save','reload','entry']) el(id).disabled=value || (!entry && ['save','entry'].includes(id)); for(const area of document.querySelectorAll('#daily-habits input, #daily-habits select, #daily-habits button, #guided textarea, #guided input, #guided button, #plan-review input, #plan-review select, #plan-review button, #carryover button')) area.disabled=value || !entry; el('mode').disabled=value || !entry || (!guided && !parsePrompts(el('entry').value)); renderCarryover(); }
 function render() {
+  el('morning-walk').checked=entry.morning_walk===true;
+  el('walk-status').textContent='';
   for(const name of ['morning','evening']) el(name).setAttribute('aria-pressed', String(period===name));
   el('heading').textContent=period==='morning'?'Start where you are.':'Let the day settle.';
   el('save').textContent=`Save ${period} entry`;
@@ -701,6 +729,22 @@ async function ouraStatus(){
   return state;
 }
 const post=(url,data={})=>request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+async function saveMorningWalk(){
+  if(busy || !entry)return;
+  const box=el('morning-walk'),notice=el('walk-status');
+  controls(true);notice.className='small';notice.textContent='Saving…';
+  try{
+    // Share only this flag across periods. Don't submit or re-render an unfinished draft.
+    entry=await post('/api/morning-walk',{date:entry.date,checked:box.checked,revision:entry.revision});
+    if(dirty)storeDraft();
+    notice.textContent='Saved';
+  }catch(error){
+    box.checked=entry.morning_walk===true;
+    notice.className='small error';
+    notice.textContent=error.status===409?'Note changed. Reload the note and try again.':'Walk not saved. '+error.message;
+  }finally{controls(false);}
+}
+el('morning-walk').addEventListener('change',saveMorningWalk);
 el('oura-form').addEventListener('submit',async event=>{
   event.preventDefault();
   try{await post('/api/oura/setup',{client_id:el('oura-client-id').value,client_secret:el('oura-client-secret').value});el('oura-client-secret').value='';await ouraStatus();ouraMessage('Settings saved. Click Connect Oura to authorize.');}

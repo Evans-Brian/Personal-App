@@ -45,6 +45,39 @@ class JournalTests(unittest.TestCase):
             self.journal.save(record['date'], 'morning', 'stale draft', saved['revision'])
         self.assertEqual(path.read_text(), 'Edited in Obsidian')
 
+    def test_morning_walk_is_shared_without_saving_either_section(self):
+        day = '2026-09-17'
+        first = self.journal.read(day)
+        self.assertIsNone(first['morning_walk'])
+        record = self.journal.save_morning_walk(day, True, first['revision'])
+        self.assertNotIn('## Morning', record['markdown'])
+        self.assertNotIn('## Evening', record['markdown'])
+        for period in ('morning', 'evening'):
+            record = self.journal.save(day, period, 'My ' + period, record['revision'])
+            self.assertIs(record['morning_walk'], True)
+        with self.assertRaises(Conflict):
+            self.journal.save_morning_walk(day, False, first['revision'])
+        updated = self.journal.save_morning_walk(day, False, record['revision'])
+        self.assertEqual(updated['sections'], record['sections'])
+        self.assertEqual(updated['markdown'].count('morning_walk:'), 1)
+        self.assertIs(self.journal.read(day)['morning_walk'], False)
+        self.assertIsNone(self.journal.read('2026-09-18')['morning_walk'])
+
+    def test_walk_keeps_existing_fields_comments_and_line_endings(self):
+        day = '2026-09-17'
+        path = self.journal.path(day)
+        path.parent.mkdir(parents=True)
+        original = '---\r\ncustom: keep\r\nmorning_walk: false # daily\r\n---\r\n## Morning\r\nmorning_walk: false\r\n'
+        path.write_bytes(original.encode())
+        revision = self.journal.read(day)['revision']
+        for invalid in (None, 0, 'false'):
+            with self.assertRaises(ValueError):
+                self.journal.save_morning_walk(day, invalid, revision)
+        self.assertEqual(path.read_bytes(), original.encode())
+        note = self.journal.save_morning_walk(day, True, revision)
+        self.assertIn('custom: keep\r\nmorning_walk: true # daily\r\n', note['markdown'])
+        self.assertIn('## Morning\r\nmorning_walk: false\r\n', note['markdown'])
+
     def test_date_and_heading_validation(self):
         for day in ['../secret', '2026-02-30', '20260917']:
             with self.assertRaises(ValueError):
@@ -79,6 +112,13 @@ class JournalTests(unittest.TestCase):
         response = conn.getresponse()
         self.assertEqual(response.status,200)
         entry = json.loads(response.read())
+        walk = json.dumps(dict(date=entry['date'], checked=True, revision=entry['revision']))
+        for origin, expected in [('https://example.com', 403), (f'http://127.0.0.1:{server.server_port}', 200)]:
+            conn.request('POST','/api/morning-walk',walk,{'Content-Type':'application/json','Origin':origin})
+            response = conn.getresponse()
+            self.assertEqual(response.status, expected)
+            entry = json.loads(response.read())
+        self.assertIs(entry['morning_walk'], True)
         for asset in ('theme.js', 'bjj-player.js'):
             conn.request('GET', '/'+asset)
             response = conn.getresponse()
