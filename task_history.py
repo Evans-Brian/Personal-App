@@ -32,7 +32,8 @@ def evening_tasks(text):
             try:
                 decoded = json.loads(unquote(match[1]))
                 if isinstance(decoded, dict):
-                    meta = {k: v for k, v in decoded.items() if k in ('original', 'followup', 'parent', 'cooldown') and isinstance(v, str)}
+                    meta = {k: v for k, v in decoded.items()
+                            if k in ('original', 'followup', 'parent', 'cooldown', 'note', 'time') and isinstance(v, str)}
                     meta['deleted'] = decoded.get('deleted') is True
                     description = description[:match.start()]
             except (ValueError, TypeError):
@@ -94,7 +95,7 @@ def add_completion(records, origin, day, period):
     records[key] = {**origin, 'completed': day, 'period': period}
 
 
-def archive(journal, write=False):
+def archive(journal, write=False, *, added=None, undo=()):
     path = journal.vault / 'Tasks' / 'Completed tasks.md'
     if not path.resolve().is_relative_to(journal.vault):
         raise ValueError('Task history must stay inside the vault.')
@@ -106,7 +107,12 @@ def archive(journal, write=False):
         previous = json.loads(text[len(MARKER):text.index(' -->')])
     current = completions(journal)
     # Keep audit records even if a note is later changed or removed.
-    merged = {**previous, **current}
+    # The short-lived Undo for a task action can withdraw only the exact
+    # completions introduced by that action. Manual note edits retain history.
+    merged = {key: row for key, row in previous.items() if key not in undo}
+    merged.update(current)
+    if added is not None:
+        added.update(current.keys() - previous.keys())
     rows = sorted(merged.values(), key=lambda row: (row['completed'], row['text']), reverse=True)
     if write and (merged != previous or not path.exists()):
         body = MARKER+json.dumps(merged, ensure_ascii=True).replace('--', '\\u002d\\u002d')+' -->\n'

@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from journal import Journal, Conflict
+from reviews import upcoming_tasks, weekly_review, insight_days
 from restaurants import Restaurants
 from people import People
 from games import Games
@@ -162,6 +163,14 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(200, journal.read(parse_qs(url.query).get("date", [""])[0]))
                 if url.path == '/api/carryover':
                     return self.respond(200, journal.carryover(parse_qs(url.query).get('date', [''])[0]))
+                if url.path == '/api/upcoming':
+                    return self.respond(200, upcoming_tasks(journal, parse_qs(url.query).get('date', [''])[0]))
+                if url.path == '/api/weekly-review':
+                    return self.respond(200, weekly_review(journal, parse_qs(url.query).get('date', [''])[0]))
+                if url.path == '/api/insights':
+                    query = parse_qs(url.query)
+                    return self.respond(200, insight_days(journal, oura, screen_time, sleep_start,
+                                                          query.get('start', [''])[0], query.get('end', [''])[0]))
                 if url.path == "/api/config":
                     return self.respond(200, {"vault": str(journal.vault), "app": "personal-journal", "version": 2})
                 if url.path == '/api/entries':
@@ -243,6 +252,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 assets["/charts.js"] = ("charts.js", "text/javascript")
                 assets["/metrics.js"] = ("metrics.js", "text/javascript")
                 assets["/metrics.css"] = ("metrics.css", "text/css")
+                for name in ('icons.js', 'task-board.js', 'workspace.js', 'reviews.js', 'workspace.css'):
+                    assets['/' + name] = (name, 'text/css' if name.endswith('.css') else 'text/javascript')
                 assets.update({f"/icon-{size}.png": (f"icon-{size}.png", "image/png") for size in (180,192,512)})
                 assets["/manifest.webmanifest"] = ("manifest.webmanifest", "application/manifest+json")
                 if url.path in assets:
@@ -273,7 +284,7 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(503, {'error': 'Local transcription could not finish. Try recording again.'})
             if not self.allowed() or self.headers.get_content_type() != "application/json":
                 return self.respond(403, {"error": "Only same-origin JSON requests are accepted."})
-            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry', '/api/morning-walk',
+            if self.path not in ('/api/people', '/api/games', '/api/restaurants', '/api/entry', '/api/morning-walk', '/api/task-change',
                                  '/api/oura/setup', '/api/oura/connect', '/api/oura/sync', '/api/oura/history',
                                  '/api/oura/disconnect', '/api/bjj/note', '/api/bjj/training', '/api/bjj/ai-credentials',
                                  '/api/withings/connect', '/api/withings/sync', '/api/withings/disconnect',
@@ -290,6 +301,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     raise ValueError("Expected an entry object.")
                 if self.path == '/api/morning-walk':
                     return self.respond(200, journal.save_morning_walk(data.get('date'), data.get('checked'), data.get('revision')))
+                if self.path == '/api/task-change':
+                    return self.respond(200, journal.change_tasks(data.get('date'), data.get('revision'), data))
                 if self.path == '/api/screen-time':
                     return self.respond(200, screen_time.save(data))
                 if self.path == '/api/screen-time/category':
@@ -341,6 +354,9 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
 
     class LocalServer(ThreadingHTTPServer):
         allow_reuse_address = False
+        # Tailscale can fan one HTTP/2 navigation out to a connection per
+        # asset. The default backlog of five drops requests during that burst.
+        request_queue_size = 128
 
         def server_bind(self):
             if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):

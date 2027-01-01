@@ -172,7 +172,15 @@
     });
     return tasks.concat(remaining.map(text=>({text,done:false})));
   }
-  function serialize(tasks){return tasks.length?heading+'\n\n'+tasks.map(t=>`- [${t.done?'x':' '}] ${t.text}`+((t.original || t.followup || t.eveningAdded || t.submitted || t.cooldown || t.deleted)?' <!-- task-meta: '+encodeURIComponent(JSON.stringify({original:t.original || t.text,...(t.deleted?{deleted:true}:{}),...(t.cooldown?{cooldown:t.cooldown}:{}),...(t.submitted?{submitted:true}:{}),...(t.eveningAdded?{eveningAdded:true}:{}),...(t.followup?{followup:t.followup,parent:t.parent}: {})}))+' -->':'')).join('\n')+'\n\n':'';}
+  function serialize(tasks){
+    if(!tasks.length)return '';
+    return heading+'\n\n'+tasks.map(t=>{
+      const {text,done,earlier,...meta}=t;
+      if(!meta.original && Object.keys(meta).length)meta.original=text;
+      const marker=Object.keys(meta).length?' <!-- task-meta: '+encodeURIComponent(JSON.stringify(meta))+' -->':'';
+      return `- [${done?'x':' '}] ${text}`+marker;
+    }).join('\n')+'\n\n';
+  }
   const api={journalDay,combineEvening,combinedEveningTitle,negativeEveningTitle,withNegativeFeelings,jo,serializeJO,habits,serializeHabits,isWeekend,workHabits,cleanWeekendWorkHabits,caffeine,withCaffeine,sleep,serializeSleep,items,morning,split,reconcile,serialize,optional,priorityTitle,secondaryTitle,review,upgrade};
   if(typeof module!=='undefined')module.exports=api;else root.JournalPlans=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

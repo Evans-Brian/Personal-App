@@ -1,114 +1,72 @@
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
 const plans=require('../static/plans.js');
-const source=fs.readFileSync('static/app.js','utf8');
-const renderer=source.slice(source.indexOf('function renderCarryover(){'),source.indexOf('function changed(){'));
-const serializer=source.slice(source.indexOf('function content()'),source.indexOf('function showEditor('));
-const sourceDay='2026-10-30',day='2026-10-31',key=text=>sourceDay+':'+text;
-class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.value='';this.checked=false;}
-  append(...children){this.children.push(...children);}
-  replaceChildren(...children){this.children=[...children];}
-  setAttribute(name,value){this.attributes[name]=value;}
-  addEventListener(name,handler){this.events[name]=handler;}
+const {board,change,shift,rebase}=require('../static/task-board.js');
+const date='2026-10-31',source='2026-10-30',key=text=>source+':'+text;
+const marker=choices=>'<!-- carry-review: '+encodeURIComponent(JSON.stringify(choices))+' -->\n';
+const base='### How am I feeling this morning?\n\n\n### Priority Tasks\n\n- Write\n\n### Secondary Tasks\n\n- Read\n\n### Thoughts\n\n';
+const carry={source,items:['Handled','[If time] Bonus','Write'],reviewed:true};
+function model(choices={},tasks=[],incoming=carry){
+  return board({date,sections:{morning:marker(choices)+base,evening:plans.serialize(tasks)}},incoming);
 }
-function descendants(element){return [element,...element.children.flatMap(descendants)];}
-function editor({tasks=['Review task'],choices={},entries=true,busy=false,fields=[],confirm=true}={}){
-  const panel=new Element('section'),controls={carryover:panel,entry:new Element('textarea')};
-  const inputs=fields.map(({id,value})=>Object.assign(new Element('input'),{id,value}));
-  const carryData={source:sourceDay,reviewed:true,items:[...tasks]};
-  if(entries)carryData.entries=tasks.map(text=>({text,key:key(text),source:sourceDay}));
-  let changes=0;const messages=[];
-  const document={createElement:tag=>new Element(tag),querySelectorAll:selector=>{
-    if(selector==='.optional-plan-row')return [];
-    if(selector==='.plan-input')return inputs;
-    const prefix=selector.match(/^\[id\^="(plan|optional)-"\]\.plan-input$/)?.[1];
-    if(prefix)return inputs.filter(input=>input.id.startsWith(prefix+'-'));
-    throw Error('Unexpected selector: '+selector);
-  }};
-  const context=vm.createContext({document,JournalPlans:plans,entry:{date:day},carryData,carryChoices:choices,busy,guided:true,period:'morning',
-    parts:[{title:'How am I feeling this morning?'},{title:'Priority Tasks'},{title:'Secondary Tasks'},{title:'What might get in the way, and what could help?'}],
-    el:id=>controls[id]||(controls[id]=new Element('input')),changed:()=>changes++,confirm:()=>confirm,status:(...args)=>messages.push(args),
-    revealPlan:prefix=>{const input=Object.assign(new Element('input'),{id:prefix+'-'+inputs.length});inputs.push(input);return input;}});
-  vm.runInContext(renderer+'\n'+serializer,context);context.renderCarryover();
-  const rows=()=>panel.children.filter(node=>node.className==='carry-row');
-  const row=text=>rows().find(node=>node.children.find(child=>child.tag==='p')?.textContent===text.replace(/^\[If time\] /,''));
-  const button=(text,label)=>descendants(row(text)).find(node=>node.tag==='button'&&node.textContent===label);
-  return {context,panel,inputs,carryData,rows,row,button,messages,changes:()=>changes,serialize:()=>context.content()};
-}
-// Saved/recovered choices clear the review only; the choices themselves remain intact.
 for(const action of ['Completed','Deleted','Added to Priority Tasks','Added to Secondary Tasks','Added to good-day plans','Added to if-time','Skipped today','Skipped until 2026-11-07']){
-  for(const entries of [true,false]){
-    const choices={[key('Handled')]:action},before=JSON.stringify(choices);
-    const state=editor({tasks:['Handled','Still pending'],choices,entries});
-    assert.deepEqual(state.rows().map(row=>row.children[0].textContent),['Still pending'],action);
-    assert.equal(JSON.stringify(choices),before);
-    assert.equal(state.changes(),0,'Rendering must not create a draft.');
-    assert.equal(plans.review(state.serialize()).choices[key('Handled')],action);
-    const recovered=editor({tasks:['Handled','Still pending'],choices:plans.review(state.serialize()).choices,entries});
-    assert.equal(recovered.rows().length,1,'Saved and recovered decisions remain cleared.');
-  }
+  const choices={[key('Handled')]:action};
+  const state=model(choices);
+  assert.deepEqual(state.buckets.carry.map(item=>item.text),['[If time] Bonus','Write']);
+  assert.equal(state.buckets.done.length,action==='Completed'?1:0);
+  assert.deepEqual(state.choices,choices);
 }
-const empty=editor({choices:{[key('Review task')]:'Completed'}});
-assert.equal(empty.panel.children.length,0,'Hide the entire review when no pending items remain.');
-const authoritativeEmpty=editor();authoritativeEmpty.context.carryData.entries=[];authoritativeEmpty.context.renderCarryover();
-assert.equal(authoritativeEmpty.panel.children.length,0,'An empty server entries list must not fall back to stale items.');
+assert.equal(model({},[],{...carry,entries:[]}).buckets.carry.length,0);
+const before=model(),[item,extra,existing]=before.buckets.carry;
+for(const [op,decision] of [['complete','Completed'],['remove','Deleted']]){
+  assert.deepEqual(change(before,item,op),{decisions:{[item.key]:decision}});
+}
+const completed=model({[item.key]:'Completed'});
+assert.deepEqual(change(completed,completed.buckets.done[0],'reopen'),{decisions:{[item.key]:null}});
+for(const [group,label,prefix] of [['priority','Priority Tasks',''],['secondary','Secondary Tasks','[If time] ']]){
+  assert.deepEqual(change(before,extra,'plan',{group}),{append:prefix+'Bonus',decisions:{[extra.key]:'Added to '+label}});
+}
+assert.equal(change(before,extra,'plan').append,'[If time] Bonus');
+assert.equal(change(before,existing,'plan',{group:'secondary'}).append,undefined);
+assert.equal(change(before,existing,'plan',{group:'secondary'}).decisions[existing.key],'Added to Priority Tasks');
+for(const [days,due] of [[1,'2026-11-01'],[7,'2026-11-07'],[3,'2026-11-03']]){
+  assert.equal(shift(date,days),due);
+  assert.deepEqual(change(before,item,'schedule',{due}),{decisions:{[item.key]:'Skipped until '+due}});
+}
+for(const due of [date,'','2025-12-31','invalid'])assert.throws(()=>change(before,item,'schedule',{due}));
+assert.equal(before.tasks.length,2);
+assert.equal(before.buckets.carry.length,3);
+assert.deepEqual(before.choices,{});
+const multi=model({},[],{entries:[{key:'2026-10-29:Older',text:'Older',source:'2026-10-29',reviewed:false},{...item,reviewed:true}]});
+assert.deepEqual(multi.buckets.carry.map(t=>[t.source,t.reviewed]),[['2026-10-29',false],[source,true]]);
 
-const completed=editor();const done=descendants(completed.row('Review task')).find(node=>node.type==='checkbox');
-done.checked=true;done.events.change();
-assert.equal(completed.rows().length,0);
-assert.equal(completed.context.carryChoices[key('Review task')],'Completed');
-assert.equal(completed.changes(),1);
+const transform=(m,t,action,value)=>model({},plans.split(change(m,t,action,value).checklist).tasks);
+const first=before.buckets.priority[0];
+const checked=transform(before,first,'complete');
+assert.equal(checked.buckets.done[0].text,'Write');
+assert.equal(checked.buckets.priority.length,0);
+assert.equal(transform(checked,checked.buckets.done[0],'reopen').buckets.priority.length,1);
+const deferred=transform(before,first,'schedule',{due:'2026-11-07'});
+assert.equal(deferred.buckets.priority.length,0);
+assert.equal(transform(deferred,{source:date,carry:true,text:'Write'},'plan').buckets.priority.length,1);
+const moved=transform(before,first,'move',{index:1,after:true,group:'secondary'});
+assert.deepEqual(moved.buckets.secondary.map(t=>t.text),['[If time] Read','[If time] Write']);
+const edited=transform(moved,moved.buckets.secondary[1],'edit',{group:'priority',name:'New name',time:'17:30',note:'Extra\ncontext'});
+assert.equal(edited.buckets.priority[0].original,'Write');
+assert.equal(edited.buckets.priority[0].note,'Extra\ncontext');
+assert.throws(()=>change(before,null,'new',{name:'Write',group:'secondary'}));
+assert.throws(()=>change(before,null,'new',{name:'New\n## Evening',group:'secondary'}));
 
-for(const [action,prefix,label] of [['Add to Priority Tasks','plan','Priority Tasks'],['Add to Secondary Tasks','optional','Secondary Tasks']]){
-  const text='[If time] Move task',state=editor({tasks:[text]});
-  state.button(text,action).events.click();
-  assert.equal(state.rows().length,0,action);
-  assert.equal(state.context.carryChoices[key(text)],'Added to '+label);
-  assert.equal(state.inputs.length,1);
-  assert.equal(state.inputs[0].value,'Move task');
-  assert.ok(state.inputs[0].id.startsWith(prefix+'-'));
-  assert.equal(state.changes(),1);
-}
-// Already present in today's plans should resolve the old queue card without duplication.
-for(const prefix of ['plan','optional']){
-  const state=editor({fields:[{id:prefix+'-0',value:'Review task'}]});
-  state.button('Review task','Add to Priority Tasks').events.click();
-  assert.equal(state.rows().length,0);
-  assert.equal(state.inputs.length,1);
-  assert.equal(state.context.carryChoices[key('Review task')],'Added to '+(prefix==='plan'?'Priority Tasks':'Secondary Tasks'));
-}
-for(const [action,days,due] of [['Skip today',null,'2026-11-01'],['Skip for a week',null,'2026-11-07'],['Skip for n days','3','2026-11-03']]){
-  const state=editor();
-  if(days)descendants(state.row('Review task')).find(node=>node.type==='number').value=days;
-  state.button('Review task',action).events.click();
-  assert.equal(state.rows().length,0,action);
-  assert.equal(state.context.carryChoices[key('Review task')],'Skipped until '+due);
-  assert.equal(plans.review(state.serialize()).choices[key('Review task')],'Skipped until '+due);
-  assert.equal(state.changes(),1);
-}
-for(const value of ['0','1.5','3651']){
-  const state=editor();descendants(state.row('Review task')).find(node=>node.type==='number').value=value;
-  state.button('Review task','Skip for n days').events.click();
-  assert.equal(state.rows().length,1);
-  assert.equal(state.changes(),0);
-  assert.equal(state.messages.at(-1)[1],true);
-}
-for(const confirm of [true,false]){
-  const state=editor({confirm});state.button('Review task','×').events.click();
-  assert.equal(state.rows().length,confirm?0:1);
-  assert.equal(state.changes(),confirm?1:0);
-}
-const blocked=editor({busy:true});blocked.button('Review task','Skip today').events.click();
-assert.equal(blocked.rows().length,1);assert.equal(blocked.changes(),0);
-assert.deepEqual(blocked.carryData.items,['Review task'],'Clearing the review must not mutate source tasks.');
-const multipleDays=editor();
-multipleDays.carryData.entries=[
-  {text:'Older task',key:'2026-10-29:Older task',source:'2026-10-29',reviewed:false},
-  {text:'Newer task',key:'2026-10-30:Newer task',source:'2026-10-30',reviewed:true}
-];
-multipleDays.context.renderCarryover();
-assert.equal(multipleDays.row('Older task').children.find(node=>node.className==='small').textContent,'From 2026-10-29 · completion unknown');
-assert.equal(multipleDays.row('Newer task').children.find(node=>node.className==='small').textContent,'From 2026-10-30 · not checked off');
-console.log('Carry-over pending-only rendering, actions, draft persistence and empty-queue checks passed.');
+const morning=base.replace('- Write','- Write\n- New task');
+const draft=marker({})+base.replace('morning?\n','morning?\nSome unsaved writing\n');
+const merged=rebase('morning',base,marker({[item.key]:'Deleted'})+morning,draft);
+assert.match(merged,/Some unsaved writing/);
+assert.deepEqual(plans.morning(merged),['Write','New task','[If time] Read']);
+assert.equal(plans.review(merged).choices[item.key],'Deleted');
+assert.equal(rebase('morning',base,morning,draft.replace('Write','Changed by hand')),null);
+const section='### Notes\n\nSaved\n';
+const changed=plans.serialize([{text:'Read',done:true}])+section;
+const fresh=rebase('evening',section,changed,section+'My draft\n');
+assert.equal(plans.split(fresh).tasks[0].done,true);
+assert.match(fresh,/My draft/);
+assert.equal(rebase('evening',section,changed+'Another device',section+'My draft'),null);
+console.log('One shared task board, carry choices, early return, follow-through, and draft isolation passed.');

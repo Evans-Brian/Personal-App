@@ -72,7 +72,7 @@
       $(link.hash.slice(1)+'-page').hidden=link!==page;
       if(link===page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
-    document.title=page===$('nav-journal')?'A little room — Journal':page.textContent+' — A little room';
+    document.title=(page.dataset.title||page.textContent)+' · Personal App';
   }
   window.addEventListener('hashchange',navigate);navigate();
   $('add-restaurant-form').addEventListener('submit',event=>{event.preventDefault();if(!ready || saving)return;

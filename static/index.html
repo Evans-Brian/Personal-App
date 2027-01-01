@@ -1,53 +1,145 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>A little room — Journal</title><script src="/theme.js?v=1"></script><link rel="stylesheet" href="/style.css?v=16"><link rel="stylesheet" href="/sleep.css?v=9"><link rel="stylesheet" href="/metrics.css?v=3"><script src="/plans.js?v=18" defer></script><script src="/app.js?v=27" defer></script><script src="/restaurants.js?v=9" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=7" defer></script><script src="/charts.js?v=4" defer></script><script src="/sleep.js?v=15" defer></script><script src="/metrics.js?v=7" defer></script></head>
-<body><main>
-<nav class="app-nav" aria-label="Main navigation">
-  <a href="#journal" id="nav-journal" aria-current="page">Journal</a>
-  <a href="#sleep" id="nav-sleep">Sleep</a>
-  <a href="#screen-time" id="nav-screen-time">Screen Time</a>
-  <a href="#weight" id="nav-weight">Weight</a>
-  <a href="#bjj" id="nav-bjj">Jiu-Jitsu</a>
-  <a href="#restaurants" id="nav-restaurants">Restaurants</a>
-  <a href="#people" id="nav-people">People</a>
-  <a href="#games" id="nav-games">Games to play</a>
-</nav>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#829B87"><meta name="apple-mobile-web-app-title" content="Me"><link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.webmanifest"><title>Journal · Personal App</title><script src="/theme.js?v=2"></script><link rel="stylesheet" href="/style.css?v=16"><link rel="stylesheet" href="/sleep.css?v=9"><link rel="stylesheet" href="/metrics.css?v=3"><script src="/plans.js?v=19" defer></script><link rel="stylesheet" href="/workspace.css?v=1">
+<script src="/icons.js?v=1" defer></script>
+<script src="/task-board.js?v=1" defer></script>
+<script src="/app.js?v=28" defer></script><script src="/restaurants.js?v=10" defer></script><script src="/people.js?v=6" defer></script><script src="/games.js?v=1" defer></script><script src="/bjj-player.js?v=1" defer></script><script src="/bjj.js?v=15" defer></script><script src="/voice.js?v=8" defer></script><script src="/charts.js?v=5" defer></script><script src="/sleep.js?v=15" defer></script><script src="/metrics.js?v=7" defer></script><script src="/workspace.js?v=1" defer></script>
+<script src="/reviews.js?v=1" defer></script></head>
+<body>
+<aside id="side" aria-label="Personal App">
+  <div class="bar profile">
+    <button class="row" data-do="settings" aria-label="Profile and preferences"><span class="avatar">Me</span>Personal<span data-icon="down"></span></button>
+    <button class="ib" data-do="menu" aria-label="Collapse sidebar" data-icon="rail"></button>
+  </div>
+  <button class="nav quick" data-do="new" data-icon="plus">Add task<kbd>Q</kbd></button>
+  <button class="nav" data-do="search" data-icon="search">Search<kbd>Ctrl K</kbd></button>
+  <nav class="app-nav" aria-label="Main navigation">
+  <a class="nav" href="#journal" id="nav-journal" aria-current="page">Journal</a>
+  <a class="nav" href="#sleep" id="nav-sleep">Sleep</a>
+  <a class="nav" href="#screen-time" id="nav-screen-time">Screen Time</a>
+  <a class="nav" href="#weight" id="nav-weight">Weight</a>
+  <a class="nav" href="#bjj" id="nav-bjj">Jiu-Jitsu</a>
+  <a class="nav" href="#restaurants" id="nav-restaurants">Restaurants</a>
+  <a class="nav" href="#people" id="nav-people">People</a>
+  <a class="nav" href="#games" id="nav-games">Games to play</a>
+    <a class="nav" id="nav-upcoming" href="#upcoming">Upcoming</a>
+  </nav>
+  <div class="sidecap">Review</div>
+  <nav class="app-nav" aria-label="Review">
+    <a class="nav" id="nav-weekly" href="#weekly">Weekly review</a>
+    <a class="nav" id="nav-insights" href="#insights">Insights</a>
+    <a class="nav" id="nav-past" href="#past">Past entries</a>
+    <a class="nav" id="nav-completed" href="#completed">Completed tasks</a>
+    <a class="nav" id="nav-progress" href="#progress">Your progress</a>
+  </nav>
+  <div class="sidefoot"><button class="nav" data-do="settings" data-icon="settings">Settings</button></div>
+</aside>
+<button type="button" class="scrim" hidden data-do="menu" aria-label="Close navigation"></button>
+<button id="reopen" class="ib" data-do="menu" data-icon="rail" aria-label="Open sidebar"></button>
+<main>
+<div id="mobile"><button class="ib" data-do="menu" aria-label="Menu" data-icon="menu"></button><span>Journal</span><button class="ib" data-do="new" aria-label="New task" data-icon="plus"></button></div>
 <div id="journal-page">
-<header><span class="eyebrow">YOUR DAILY JOURNAL</span><h1>A little room<br>for yourself.</h1><p>Pause, reflect, and take the day one small step at a time.</p></header>
-<details class="card"><summary>Your progress</summary><p id="streak"></p><p class="small">Last 30 days. Day satisfaction and productivity use a 1–10 scale. First productivity is measured in minutes after waking. Your streak counts consecutive days with a saved entry or rating.</p><div id="trends"></div></details><details class="card history-panel"><summary>Past entries</summary><p class="small">Written means you saved at least one answer. Blank means the section has only prompts.</p><div id="history">Loading entries…</div></details>
-<details class="card"><summary>Completed tasks</summary><p class="small">Created and completed dates follow your journal dates. Completion history stays here even if you later clear a checkbox. Also saved in your vault under Tasks / Completed tasks.</p><div id="task-history"></div></details>
-<section class="card oura-panel" aria-label="Oura summaries">
-<div class="oura-summary-row"><div class="oura-summary-heading"><h2>Oura</h2><span id="oura-day"></span></div><div id="oura-stats" class="oura-scores" role="group" aria-label="Daily Oura scores out of 100">Loading scores…</div><div class="oura-summary-actions"><button id="oura-sync" type="button" aria-label="Sync Oura" disabled>Sync</button><details id="oura-tools"><summary aria-label="Oura settings">Settings</summary><div class="oura-tools-panel"><p id="oura-connection-status" class="small"></p><div class="actions"><button id="oura-connect" type="button">Connect Oura</button><button id="oura-disconnect" type="button" hidden>Disconnect</button></div>
-<details id="oura-setup"><summary>Connection settings</summary><p>Use your Oura developer app. Add this exact redirect address in its settings: <code id="oura-redirect">http://localhost:8765/api/oura/callback</code></p><p><a href="https://developer.ouraring.com/applications" target="_blank" rel="noreferrer">Open Oura developer apps</a></p><form id="oura-form"><label>Client ID<input id="oura-client-id" autocomplete="off" required></label><label>Client secret<input id="oura-client-secret" type="password" autocomplete="off" required></label><button type="submit">Save connection settings</button></form><p class="small">Credentials are encrypted for your Windows user. Journal entries are never sent to Oura. Disconnect stops local syncing and keeps imported records; revoke access in Oura to remove its authorization.</p></details></div></details></div></div><p id="oura-status" role="status" aria-live="polite" hidden></p></section>
-<section class="card" aria-label="Journal entry">
-<div class="toolbar"><div class="date-picker"><label for="date">Journal date</label><div class="date-navigation"><button id="previous-day" type="button" aria-label="Previous day" title="Previous day">&#8592;</button><input id="date" type="date" required><button id="next-day" type="button" aria-label="Next day" title="Next day">&#8594;</button></div></div><div class="periods" role="group" aria-label="Time of day"><button id="morning" aria-pressed="true">Morning</button><button id="evening" aria-pressed="false">Evening</button></div></div>
-<h2 id="heading">Start where you are.</h2><p id="hint">Take two minutes. Answer whichever prompts feel useful; you can leave the rest blank.</p>
-<div class="editor-tools"><button id="mode" disabled>Write freely in Markdown</button><span id="mode-hint">A little structure, with room for your own words.</span></div>
-<div id="daily-habits">
-  <div id="evening-intake" hidden>
-    <div id="caffeine-field"></div>
-    <div class="habit-row">
-      <label><input id="drank-alcohol" type="checkbox" aria-controls="drink-count">Did you drink alcohol today?</label>
-      <label id="drink-count" hidden>About how many drinks?
-        <select id="alcohol-amount">
-          <option value="">Not sure</option><option value="under-1">Less than 1</option>
-          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6+</option>
-        </select>
+  <header class="bar pagehead">
+    <div>
+      <div class="row dayheading"><h1 id="heading">Today</h1>
+        <button class="ib" id="previous-day" aria-label="Previous day" data-icon="left"></button>
+        <button class="ib" id="next-day" aria-label="Next day" data-icon="right"></button>
+      </div>
+      <label class="date"><span id="date-label">Journal date</span><span data-icon="down"></span>
+        <input id="date" type="date" aria-label="Journal date" required>
       </label>
     </div>
-  </div>
-  <div class="habit-row">
-    <label><input id="morning-walk" type="checkbox" disabled>Morning walk</label>
-    <span id="walk-status" class="small" role="status"></span>
+    <div class="row">
+      <div class="switch" role="group" aria-label="Time of day">
+        <button class="toggle" id="morning" data-do="morning" data-icon="sun" aria-pressed="true">Morning</button>
+        <button class="toggle" id="evening" data-do="evening" data-icon="moon" aria-pressed="false">Evening</button>
+      </div>
+      <button class="ib" data-do="options" data-icon="more" aria-label="Journal options"></button>
+    </div>
+  </header>
+  <div class="subtabs modes"><button data-do="tasks">Tasks</button><button data-do="notes">Check-in</button></div>
+  <div id="panes" data-pane="tasks">
+    <section class="taskpane" aria-label="Tasks"><div id="task-board">Loading tasks…</div></section>
+    <section class="checkin" aria-label="Journal entry">
+      <section class="card oura-panel" aria-label="Oura summaries">
+        <div id="landscape"></div>
+        <div class="scores">
+          <div class="bar"><h2>Oura <span id="oura-day" class="sr-only"></span></h2>
+            <div class="row">
+              <button id="oura-sync" class="ib" type="button" aria-label="Sync Oura" disabled>Sync</button>
+              <details id="oura-tools"><summary class="ib" aria-label="Oura settings" data-icon="more"></summary><div class="oura-tools-panel"><p id="oura-connection-status" class="small"></p><div class="actions"><button id="oura-connect" type="button">Connect Oura</button><button id="oura-disconnect" type="button" hidden>Disconnect</button></div>
+<details id="oura-setup"><summary>Connection settings</summary><p>Use your Oura developer app. Add this exact redirect address in its settings: <code id="oura-redirect">http://localhost:8765/api/oura/callback</code></p><p><a href="https://developer.ouraring.com/applications" target="_blank" rel="noreferrer">Open Oura developer apps</a></p><form id="oura-form"><label>Client ID<input id="oura-client-id" autocomplete="off" required></label><label>Client secret<input id="oura-client-secret" type="password" autocomplete="off" required></label><button type="submit">Save connection settings</button></form><p class="small">Credentials are encrypted for your Windows user. Journal entries are never sent to Oura. Disconnect stops local syncing and keeps imported records; revoke access in Oura to remove its authorization.</p></details></div></details>
+            </div>
+          </div>
+          <div id="oura-stats" class="dials" role="group" aria-label="Daily Oura scores out of 100">Loading scores…</div>
+          <p id="oura-status" role="status" aria-live="polite" hidden></p>
+        </div>
+      </section>
+      <section id="daily-habits" class="metrics">
+        <h2>Check-in</h2>
+        <div class="habit">
+          <label for="morning-walk" class="row" data-icon="walk">Morning walk</label>
+          <div class="row"><span id="walk-status" class="small" role="status"></span><button class="textbtn" id="no-walk">Log no</button><input id="morning-walk" type="checkbox" disabled></div>
+        </div>
+        <div id="first-time"></div>
+        <div id="evening-intake" hidden>
+          <details id="caffeine-picker">
+            <summary class="habit"><span class="row" data-icon="coffee">Last caffeine</span><span class="label" id="coffee-time">Set time</span></summary>
+            <div id="caffeine-field"></div>
+          </details>
+          <div class="habit">
+            <label class="row" for="drank-alcohol" data-icon="glass">Drank alcohol</label>
+            <div class="row"><button class="textbtn" id="no-drink">Log no</button><input id="drank-alcohol" type="checkbox" aria-controls="drink-count"></div>
+          </div>
+          <label class="habit" id="drink-count" hidden>About how many drinks?
+            <select id="alcohol-amount">
+              <option value="">Not sure</option><option value="under-1">Less than 1</option>
+              <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6+</option>
+            </select>
+          </label>
+          <div id="extra-habits"></div>
+        </div>
+        <div id="plan-review"></div>
+      </section>
+      <div class="reflabel"><h2>Reflection</h2><button class="ib" id="mode" data-icon="code" aria-label="Write in Markdown" disabled></button></div>
+      <p id="mode-hint" class="small" hidden></p>
+      <div id="guided"></div>
+      <div id="freeform" hidden><label for="entry" class="sr-only">Your reflection, with journal prompts</label><textarea id="entry" spellcheck="true" disabled></textarea></div>
+      <div class="actions draftactions">
+        <button class="textbtn" id="revert" hidden>Revert</button>
+        <button id="save" class="primary" hidden disabled>Save entry</button>
+        <span id="status" role="status" aria-live="polite">Opening your journal…</span>
+      </div>
+      <div id="yesterday"></div>
+    </section>
   </div>
 </div>
-<div id="carryover"></div><div id="plan-review"></div><div id="guided"></div>
-<div id="freeform" hidden><label for="entry" class="sr-only">Your reflection, with journal prompts</label><textarea id="entry" spellcheck="true" disabled></textarea></div>
-<div class="actions"><button id="save" class="primary" disabled>Save morning entry</button><button id="reload">Reload note</button><span id="status" role="status" aria-live="polite">Opening your journal…</span></div><p class="small">Unsaved drafts are recovered in this browser on this computer. Click Save to write them to Obsidian.</p>
-</section><footer><p>Saved as Markdown in your Obsidian vault. Nothing is sent to an AI service.</p><p id="vault"></p><p id="file"></p></footer>
-</div>
+<section id="upcoming-page" class="subpage" hidden><header class="bar pagehead"><h1>Upcoming</h1><button class="primary" data-do="new" data-icon="plus">Add task</button></header><div id="upcoming-results"></div></section>
+<section id="weekly-page" class="subpage" hidden><header class="pagehead"><h1>Weekly review</h1></header>
+  <div class="row wrap week-picker">
+    <button class="ib" id="week-prev" aria-label="Previous week" data-icon="left"></button>
+    <strong id="week-title"></strong>
+    <button class="ib" id="week-next" aria-label="Next week" data-icon="right"></button>
+    <button class="std" id="week-reset">This week</button>
+  </div>
+  <div id="week-results"></div>
+</section>
+<section id="insights-page" class="subpage" hidden>
+  <header class="pagehead"><h1>Insights</h1></header>
+  <h2>Habit comparisons</h2>
+  <div class="row wrap compare">
+    <label class="field">Compare<select id="insight-x"></select></label>
+    <label class="field">With<select id="insight-y"></select></label>
+    <label class="field">Period<select id="insight-range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90" selected>Last 90 days</option><option value="365">Last year</option></select></label>
+  </div>
+  <div id="insight-results"></div>
+</section>
+<section id="past-page" class="subpage" hidden><header class="pagehead"><h1>Past entries</h1></header><input type="search" class="searchbox" aria-label="Filter entries" placeholder="Filter by date or status" data-filter="history"><div id="history"></div></section>
+<section id="completed-page" class="subpage" hidden><header class="pagehead"><h1>Completed tasks</h1></header><input type="search" class="searchbox" aria-label="Filter completed tasks" placeholder="Search tasks and dates" data-filter="task-history"><div id="task-history"></div></section>
+<section id="progress-page" class="subpage" hidden><header class="pagehead"><h1>Your progress</h1></header><h2 id="streak"></h2><p class="small">Last 30 days · Ratings out of 10 · First productivity in minutes after waking</p><div id="trends"></div></section>
+<div id="reports">
 <section id="sleep-page" hidden aria-label="Sleep analysis">
-<header class="sleep-heading"><h1>Your nights,<br>over time.</h1><p>Sleep timing, overnight awakenings, and the patterns around them.</p></header>
-<div class="sleep-controls"><label>Show<select id="sleep-range"><option value="30">Last 30 days</option><option value="90" selected>Last 90 days</option><option value="365">Last year</option><option value="all">All included history</option><option value="custom">Custom dates</option></select></label><label>From<input type="date" id="sleep-from"></label><label>Through<input type="date" id="sleep-to"></label><button id="sleep-apply" type="button">Update view</button><button id="sleep-import" type="button">Import full Oura history</button></div>
+<header class="sleep-heading"><h1>Sleep</h1></header>
+<div class="sleep-controls"><label>Show<select id="sleep-range"><option value="30">Last 30 days</option><option value="90" selected>Last 90 days</option><option value="365">Last year</option><option value="all">All included history</option><option value="custom">Custom dates</option></select></label><label>From<input type="date" id="sleep-from"></label><label>Through<input type="date" id="sleep-to"></label><button id="sleep-apply" type="button">Update view</button></div>
 <p id="sleep-status" class="small" role="status" aria-live="polite">Open Sleep to load your history.</p>
 <p id="sleep-connection-status" class="small"></p>
 <div id="sleep-overview" class="sleep-overview"></div>
@@ -69,7 +161,7 @@
 <section class="sleep-surface"><div class="sleep-night-heading"><h2>A closer look at one night</h2><label>Night<select id="sleep-night"></select></label></div><div id="sleep-night-detail"></div></section>
 <div class="sleep-chart-grid"><section class="sleep-surface"><h2>Longest awakening and time to fall asleep</h2><div id="sleep-wake-chart"></div></section><section class="sleep-surface"><h2>When longer awakenings happen</h2><p class="small">Total awake minutes by clock hour, from continuous awakenings lasting at least five minutes. More minutes can also reflect more time spent in bed at that hour.</p><div id="sleep-hours-chart"></div></section></div>
 <div class="sleep-chart-grid"><section class="sleep-surface"><h2>Heart rate and HRV</h2><div id="sleep-physiology-chart"></div></section><section class="sleep-surface"><h2>Sleep stages over time</h2><div id="sleep-stages-chart"></div></section></div>
-<details class="sleep-surface"><summary>Night-by-night data and methods</summary><div id="sleep-table" class="sleep-chart-scroll"></div><p id="sleep-method" class="small"></p><p class="small">Oura estimates sleep from sensors and can mistake quiet wakefulness for sleep. A gap between separate recorded sleep sessions is unknown. Summary awake totals and stage-derived totals can differ. HR and HRV samples and movement are retained privately in the local database; select a night to view their curves.</p><p class="small">Sources: <a href="https://cloud.ouraring.com/v2/docs" target="_blank" rel="noreferrer">Oura API reference</a>, <a href="https://support.ouraring.com/hc/en-us/articles/11752397946003-Sleep-Stages" target="_blank" rel="noreferrer">Oura sleep stages</a>.</p></details>
+<button id="sleep-import" type="button">Import full Oura history</button><details class="sleep-surface"><summary>Night-by-night data and methods</summary><div id="sleep-table" class="sleep-chart-scroll"></div><p id="sleep-method" class="small"></p><p class="small">Oura estimates sleep from sensors and can mistake quiet wakefulness for sleep. A gap between separate recorded sleep sessions is unknown. Summary awake totals and stage-derived totals can differ. HR and HRV samples and movement are retained privately in the local database; select a night to view their curves.</p><p class="small">Sources: <a href="https://cloud.ouraring.com/v2/docs" target="_blank" rel="noreferrer">Oura API reference</a>, <a href="https://support.ouraring.com/hc/en-us/articles/11752397946003-Sleep-Stages" target="_blank" rel="noreferrer">Oura sleep stages</a>.</p></details>
 </section>
 <template id="metrics-range">
   <form class="sleep-controls" aria-label="Date range">
@@ -214,15 +306,16 @@
     </details>
   </details>
 </section>
+</div>
 <section id="restaurants-page" hidden aria-label="Restaurants">
-<header><span class="eyebrow">PLACES &amp; PLATES</span><h1>Restaurants</h1><p>Remember where you ate, what you tried, and what you both thought.</p></header>
+<header><h1>Restaurants</h1></header>
 <form id="add-restaurant-form" class="card"><label for="restaurant-name">Restaurant name</label><div class="restaurant-add"><input id="restaurant-name" maxlength="200" required placeholder="Where did you eat?"><button type="submit">+ Add restaurant</button></div></form>
 <div class="actions restaurant-save"><button id="save-restaurants" class="primary" disabled>Save restaurants</button><button id="reload-restaurants" type="button" disabled>Back up draft &amp; load saved</button><span id="restaurants-status" role="status" aria-live="polite">Loading restaurants…</span></div>
 <p class="small">Changes are kept as a draft in this browser. Save restaurants to store them in your vault.</p>
 <div id="restaurant-list"></div>
 </section>
 <section id="people-page" hidden aria-label="People">
-<header><span class="eyebrow">PEOPLE &amp; MEMORIES</span><h1>People</h1><p>A place for the people in your life, and the things you want to remember.</p></header>
+<header><h1>People</h1></header>
 <form id="add-person-form" class="card"><h2>Add a person</h2><div class="restaurant-add"><label>Name<input id="people-name" required maxlength="200" autocomplete="off" placeholder="Name"></label><label>Relation<input id="people-relation" required maxlength="300" placeholder="Friend, family, coworker…"></label><button type="submit" disabled>+ Add person</button></div></form>
 <p id="people-status" role="status" aria-live="polite">Loading people…</p>
 <div class="people-layout"><aside class="card"><label for="people-search">Find a person or note</label><input id="people-search" class="people-search" placeholder="Search names, relations, or notes"><div id="people-directory"></div></aside><section id="people-detail" class="card" aria-label="Person details"><p>Select a person to see their dated notes.</p></section></div>
@@ -234,7 +327,7 @@
 <form id="add-game-form" class="card game-form"><h2>Add a game</h2><div class="restaurant-add"><label for="game-name">Game name<input id="game-name" required maxlength="200" placeholder="Name" disabled></label><label for="game-url">Link (optional)<input id="game-url" type="url" maxlength="2000" placeholder="https://" disabled></label><button type="submit" class="primary" disabled>Add game</button></div><p id="games-status" role="status" aria-live="polite"></p></form>
 </section>
 <section id="bjj-page" hidden aria-label="BJJ library">
-<header><span class="eyebrow">WATCH · STUDY · TRAIN</span><h1>BJJ library</h1><p>Your private instructionals, searchable transcripts, and training notes.</p></header>
+<header><h1>BJJ library</h1></header>
 <section class="card bjj-training"><div class="bjj-training-heading"><h2>Training journal</h2><button id="bjj-history-jump" type="button">Past sessions ↓</button></div><form id="bjj-training-form"><div class="bjj-training-meta"><label>Date<input id="bjj-training-date" type="date" required></label><label>Session rating<select name="rating" aria-label="Session rating"><option value="">Not rated</option><option value="1">1 — Poor</option><option value="2">2 — Fair</option><option value="3">3 — Good</option><option value="4">4 — Great</option><option value="5">5 — Excellent</option></select></label></div><label>General Notes<textarea name="general_notes"></textarea></label><label>Session Goals<textarea name="session_goals"></textarea></label><label>Problems encountered<textarea name="problems"></textarea></label><label>What worked<textarea name="worked"></textarea></label><button class="primary" type="submit">Save training entry</button><span id="bjj-training-status" role="status"></span></form></section>
 <section id="bjj-past-sessions" class="card bjj-history" aria-labelledby="bjj-history-heading"><div class="bjj-history-heading"><div><h2 id="bjj-history-heading">Past sessions</h2><p>Browse sessions by month.</p></div><span id="bjj-history-count" aria-live="polite"></span></div><div class="bjj-history-layout"><div class="bjj-history-browse"><div id="bjj-history-list" aria-label="Past training sessions"><p class="small">Loading sessions…</p></div><button id="bjj-history-more" type="button" hidden>Show more sessions</button></div><article id="bjj-history-detail" class="bjj-history-detail" aria-live="polite"><p class="small">Select a session to read it here.</p></article></div><p id="bjj-history-status" role="status" class="small"></p></section>
 <form id="bjj-search-form" class="card bjj-search"><label for="bjj-query">Search your instructionals and BJJ notes</label><div><input id="bjj-query" maxlength="300" placeholder="Problem, position, pattern, or detail"><select id="bjj-search-mode" aria-label="Search mode"><option value="semantic" selected>Related ideas</option><option value="exact">Exact terms</option></select><button type="submit">Search</button></div><div class="bjj-filters"><select id="bjj-search-source" aria-label="Search in"><option value="all" selected>All BJJ material</option><option value="bjj">Instructionals only</option><option value="training">Training journal only</option></select><select id="bjj-filter-course" aria-label="Course"><option value="">All courses</option></select><select id="bjj-filter-volume" aria-label="Volume"><option value="">All volumes</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div><p class="small">Related ideas combines private local semantic search with exact-term matching. Personal journal entries are never indexed. Results link back to their video timestamp or BJJ note date.</p><div id="bjj-search-results"></div></form>
@@ -245,4 +338,8 @@
 <details class="card bjj-notes"><summary>Study notes</summary><div id="bjj-notes-list"><p class="small">No notes saved yet.</p></div></details>
 <section class="bjj-private-library" aria-labelledby="bjj-library-heading"><h2 id="bjj-library-heading">Private library</h2><p id="bjj-status" role="status" aria-live="polite">Loading your library…</p><div id="bjj-library" class="bjj-library"></div></section>
 <details id="bjj-ai-setup" class="card bjj-ai-setup"><summary>TypeSafe setup on this computer</summary><form id="bjj-ai-form"><p class="small">Your TypeSafe key is encrypted for your Windows account and stored outside the repository. The saved key is never shown here.</p><label>TypeSafe API key<input id="bjj-typesafe-key" name="typesafe_api_key" type="password" autocomplete="off" placeholder="Enter a key to save or replace it"></label><button type="submit">Save TypeSafe key</button><span id="bjj-ai-status" role="status"></span></form></details>
-</section></main></body></html>
+</section>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div class="toast" role="status" hidden></div>
+<div hidden><span id="vault"></span><span id="file"></span><button id="reload">Reload note</button></div>
+</main></body></html>

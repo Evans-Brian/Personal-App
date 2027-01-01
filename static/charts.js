@@ -146,7 +146,7 @@
       for(let i=0;i<=ticks;i++){
         const value=min+(max-min)*i/ticks,y=scale(value);
         svg.append(svgNode('line',{x1:l,x2:w-r,y1:y,y2:y,class:'grid'}),
-          svgNode('text',{x:l-8,y:y+4,'text-anchor':'end'},axisFormat(value)));
+          svgNode('text',{x:l-8,y:y+4,'text-anchor':'end'},(line?.axisFormat||axisFormat)(value)));
       }
       return scale;
     });

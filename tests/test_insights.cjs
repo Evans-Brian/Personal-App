@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {compare}=require('../static/reviews.js');
+const days=Array.from({length:6},(_,i)=>({day:'2026-12-0'+(i+1),walk:i%2,sleep:400+i,productive:3+i,screen:i*20,next_sleep:450-i}));
+days.push({day:'2026-12-07',walk:null,productive:9},{day:'2026-12-08',walk:0,productive:null});
+const walk=compare(days,'walk','productive');
+assert.equal(walk.points.length,6);
+assert.equal(walk.b,5.5);
+assert.equal(walk.groups[0].length,3);
+assert.equal(walk.groups[1].length,3);
+const nights=compare(days,'screen','sleep');
+assert.equal(nights.points[0].y,450);
+assert.equal(nights.r,-1);
+assert.equal(nights.cut,40);
+assert.equal(compare(days,'sleep','productive').r,1);
+assert.equal(compare(days.slice(0,4),'sleep','productive').r,null);
+assert.equal(compare(days.map(d=>({...d,walk:1})),'walk','productive').r,null);
+assert.deepEqual(compare([],'walk','productive').points,[]);
+console.log('Missing values, night alignment, threshold and correlation guardrails passed.');

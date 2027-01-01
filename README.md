@@ -193,6 +193,7 @@ node tests/test_journal_day.cjs
 node tests/test_bjj_playback.cjs
 node tests/test_sleep_charts.cjs
 node tests/test_carryover.cjs
+node tests/test_insights.cjs
 node tests/test_caffeine.cjs
 node tests/test_oura_summary.cjs
 node tests/test_voice.cjs
@@ -215,63 +216,50 @@ The BJJ player's **Full screen** button sits below the video, outside the phone'
 
 
 
-## Daily check-ins
+## Journal workspace
 
-**Morning walk** saves immediately for the selected journal date, from either Morning or Evening. It updates the `morning_walk` property of the note without submitting either draft. An untouched date has no walk value.
+The sidebar opens Journal, Sleep, Screen Time, Weight, Jiu-Jitsu, Restaurants, People, Games to play and Upcoming. The Review links open Weekly review, Insights, Past entries, Completed tasks and Your progress. On a phone, use the menu button and switch between Tasks and Check-in. Press **Q** to add a task or **Ctrl K** to search pages, tasks and journal dates. Settings controls the Oura panel, writing hints and appearance on this device. Automatic appearance follows the 9 p.m. schedule.
 
-In Evening, check **Did you drink alcohol today?** below caffeine to choose an approximate number of drinks or leave it at **Not sure**. Save the evening entry to keep it. Clearing the checkbox clears the amount. Both values are stored with the evening habits, and editing other fields leaves older entries unmarked.
+### Tasks
 
-## Morning plans and evening progress
-The morning view puts Priority Tasks and Secondary Tasks directly after the carry-forward queue, before yesterday's reflection and today's reflection prompts. Priority Tasks starts with four single-line entries, saved as Markdown bullets. Existing answers with up to four nonempty lines open in these fields; longer/custom answers remain in the Markdown editor without truncation. Display order does not change the saved Markdown section order. Save the morning entry before reviewing it in the evening. The evening check-in saves standard Markdown task checkboxes and preserves earlier checklist items if morning plans later change. Sleep-interruption questions are no longer shown each morning; earlier saved sleep metadata is preserved when editing old notes, and new notes do not collect it.
+Morning and Evening share the same task list. Each action saves independently of writing. Use the circles to complete tasks and the ellipsis for editing, changing lists, adding follow-ups, reordering, dismissing, or postponing to a date or number of days. Drag handles also work on desktop. The **Undo** message lasts ten seconds. A later edit to the note prevents an older Undo from overwriting it.
 
-Evening includes a **Last caffeine intake** time picker near the top, with quick choices for 3, 4, 5, 6 and 7 p.m., plus **No caffeine** and **Not logged**. Any minute can also be entered. Its `caffeine_last_intake` field is stored in the local evening-habits metadata as `HH:MM`, `none`, or `null` for explicitly not logged. Older `caffeine_after_4pm` answers remain untouched unless the caffeine control is changed; changing it replaces that answer with the new field. Unlogged new entries never fabricate a negative caffeine answer. The time survives saving, browser drafts and switching editor modes.
+Use **+ Today** to accept an unfinished item in its original list, or choose its destination from the menu. The carry-over queue keeps unhandled tasks across days. An explicit decision supersedes the earlier one. An existing copy in the selected day's plans prevents duplication. **Upcoming** lists scheduled plans and active postponements. Bring a postponed item back early with **Bring to today**.
 
-Evening also includes optional 1–10 day-satisfaction and productivity ratings, and checkboxes for phone/game time before morning and afternoon work. Historical 1–5 ratings are normalized with `1→1`, `2→3`, `3→6`, `4→8`, and `5→10`; explicit scale markers make migration idempotent and let old browser drafts normalize safely. Day satisfaction replaces the older Good day name and asks how satisfying the day felt overall. Every value on both scales has a description. The checkboxes are stored as local metadata in that day's Markdown. Your progress shows 30 days of ratings and a journaling streak. Unrated days remain missing, not zero. The streak counts consecutive days with saved writing, checked tasks, or a rating, starting today or yesterday if today is still unwritten. Browser drafts do not count. Checkmarks and ratings participate in draft recovery and file conflict checks.
+Tasks still live in Markdown. Morning bullets preserve the original plan, and the checklist stores completion, edits, order, optional time and description, and follow-ups. The app patches task regions under the note revision check. A conflicting raw Markdown edit must be resolved before saving a task. Reflection drafts remain local until **Save entry**. The code button switches between prompts and Markdown.
 
+**Completed tasks** shows creation and completion dates from the vault archive at `Tasks/Completed tasks.md`. Explicit transfers preserve creation dates. A task reopened later retains its past completion in the archive. Immediate Undo withdraws only new completions from that action. Keep the app-managed metadata comment intact. Weekly review counts current completions from journal notes.
 
-Morning also offers Secondary Tasks for lower-priority items to tackle after the priorities, if time and energy allow. Both lists become evening checkboxes. Carry forward reviews unresolved tasks across earlier saved plans, including across blank days and newer plans. Each card shows its source date and whether an evening checklist exists; without one, completion is labeled unknown. Identical descriptions use the most recent occurrence, including its completion or dismissal, so older copies do not reappear. Choose either list or Skip today. Nothing is added automatically. Choices are saved with the morning entry and recovered with drafts. Completed, dismissed and transferred source tasks stay cleared; snoozed tasks return when due unless a newer occurrence has superseded them.
+### Daily check-ins
 
+**Morning walk** saves immediately for both periods. **Log no** records an explicit negative response. Leaving a habit unanswered keeps it unknown. In Evening, choose a last caffeine time or mark no caffeine, then optionally check **Drank alcohol** and choose an approximate amount. Save the evening entry to keep caffeine, drinking, ratings and reflection answers.
 
-### Optional plans and completion history
+Day satisfaction and productivity use 1–10 scales with descriptions. Select a rating again to clear it. Historical 1–5 ratings use 1, 3, 6, 8 and 10. Your progress shows 30 days of ratings, minutes to first productivity and a journaling streak. Historical sleep-interruption metadata remains in earlier notes.
 
-Secondary Tasks starts with one field; **+ Add item** adds more without a four-item limit. Priority Tasks retains its four-item starting layout. Saved nonempty fields reappear on reload. Both lists remain in the evening checklist.
+### Review
 
-Carry-forward review includes **Already done**. Tick it and save the morning entry to record completion on that journal date. Once added to today's plans, complete the item in the evening checklist. Carrying an unfinished item does not change the previous night's unchecked box.
+**Weekly review** uses Monday through Sunday. Productivity averages use rated days only. Repeat deferrals include a task postponed this week and on another journal date through that Sunday. Edits and explicit carry decisions preserve the task's lineage.
 
-Carry-forward shows only pending decisions. Marking an item already done, dismissing it, skipping it, or adding it to Priority or Secondary Tasks immediately clears its review card. An item already present in today's plans is cleared without being duplicated or moved to a different category. The whole review hides when nothing remains. Save the morning entry to persist the decisions; browser drafts retain them too. This clears the review queue, not the original task or its history. Skipped items return when due, and unfinished tasks moved into today's plans can carry forward from today on a later day.
-
-**Completed tasks** shows creation and completion dates and is archived at `Tasks/Completed tasks.md` in the configured vault. Explicit carry decisions preserve the original date across days and categories; independently typed tasks are new tasks. For existing entries the creation date is the original journal date, not the file's modification timestamp. The archive is an audit history: previously saved completions remain if a checkbox is subsequently cleared or a note removed. Keep the app-managed metadata comment intact. Journal notes remain the editable source; archive updates run on save and when the task history loads. A failed archive update is reported without undoing a successful journal save.
+**Insights** compares two recorded metrics over 7, 30, 90 or 365 days. A habit or daytime measure paired with sleep uses the following night, including bedtimes after midnight. Sleep paired with daytime outcomes uses the day of waking. Sleep totals and awake minutes come from the Sleep dashboard calculation, including mixed records and the configured cutoff. Screen Time uses the iPhone when available, otherwise the first listed device. Comparisons include only dates with both measurements. Pearson correlation requires at least five pairs with variation in both measures. The report describes associations and cannot establish causation.
 
 ### Day classification
 Each journal note stores `journal_calendar` in its YAML frontmatter: `is_weekend`, `is_work_holiday`, actual and observed holiday names, and the calendar used. The entry API exposes the same information under `calendar`, including for dates without a saved note. Weekend means Saturday/Sunday. Work holidays use recurring US federal holidays and standard Friday/Monday observance per https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/. This is a calendar indicator, not your employer's actual time-off schedule; state/company holidays and one-off executive holidays are excluded. Rules target modern journal dates; Juneteenth begins in 2021. Calendar metadata refreshes whenever a note is saved.
 
 ### Restaurants
 
-Restaurants is available from the top navigation. Add a restaurant, select its visit date (defaults to the local current date), and expand it to add dishes. Restaurant and dish reviews each include an optional 1–5 score and a single Thoughts field. Legacy review text is merged into Thoughts when opened, then persisted on Save restaurants. **Add Ashley** reveals an independent set of fields for her. Ratings may remain unrated.
+Restaurants is available from the sidebar. Add a restaurant, select its visit date (defaults to the local current date), and expand it to add dishes. Restaurant and dish reviews each include an optional 1–5 score and a single Thoughts field. Legacy review text is merged into Thoughts when opened, then persisted on Save restaurants. **Add Ashley** reveals an independent set of fields for her. Ratings may remain unrated.
 
 Use **Save restaurants** to persist the collection in `Restaurants/restaurants.json` inside the configured vault. Browser drafts are separate from journal drafts and recover after refresh. Atomic writes and revision checks prevent a stale tab from silently overwriting newer saved reviews. This first version has one visit date per restaurant entry; multiple visits can be entered as separate entries. No restaurant data is sent to a third party.
 
 ### People
 
-People is available from the top navigation. Add a name and relation, select a person, and save individual dated notes. Dates default to today and can be backdated; the timeline shows newest dates first and supports multiple notes on the same date. Search matches names, relations, and note text. Saved data is local at `People/people.json` in the vault. Each form keeps an unfinished browser draft. Server-side append operations preserve other people's and earlier notes, and stable request IDs prevent duplicate entries if a save is retried. The first version supports adding people and notes, not editing or deleting saved records.
-
-### Evening task edits and follow-ups
-
-Each evening checklist item has **Edit task / add follow-up**. The evening description can describe the portion actually completed; the morning plan remains unchanged and is shown for reference. Tick the revised task when done, enter the remaining work, and click **Add follow-up**, then **Save evening entry**. A follow-up is its own unchecked task in the same category and can itself be edited. Inline Markdown metadata preserves original text and the parent relationship. Carry-forward uses edited evening descriptions and keeps unfinished follow-ups available across subsequent days.
+People is available from the sidebar. Add a name and relation, select a person, and save individual dated notes. Dates default to today and can be backdated; the timeline shows newest dates first and supports multiple notes on the same date. Search matches names, relations, and note text. Saved data is local at `People/people.json` in the vault. Each form keeps an unfinished browser draft. Server-side append operations preserve other people's and earlier notes, and stable request IDs prevent duplicate entries if a save is retried. The first version supports adding people and notes, not editing or deleting saved records.
 
 ## Recovering the background server on Windows
 
 Run `powershell -ExecutionPolicy Bypass -File .\install-background-task.ps1` once as your normal Windows user. Windows Task Scheduler starts the local server at login and checks every minute to relaunch it if it exits. Only one scheduled instance runs at a time, with no execution time limit or battery shutdown. The desktop launcher still works. The existing login shortcut is harmless: the launcher reuses an already running server.
 
 The server stays local to this PC. It cannot serve requests while the PC is asleep, powered off, or signed out. GitHub stores source code; it does not host the running app. To stop background recovery, disable the **Personal Journal** task in Windows Task Scheduler. Logs are in `data/startup.log` and are never committed.
-
-Evening tasks can be reordered using the dotted drag handle or the up/down arrows beside each task. Save the evening entry to keep the order; drafts also retain it. Moving a task preserves its category, completion checkbox, description, and follow-up relationship. New morning tasks are appended without resetting the saved evening order.
-
-Each evening task has a **Submit** button. Check the task and submit to save the current evening entry and animate the task off the board. Submitted tasks remain checked in the daily Markdown and in Completed tasks; a metadata flag keeps them hidden on reload. Save errors leave the task visible. Reduced-motion preferences skip the animation.
-
-Evening **Do later** offers tomorrow, one week, a custom day count, or a calendar date. Save cooldown saves the evening entry. The task stays visible with its return date, and appears in morning carry-forward when due, even across gaps in journaling. Clear cooldown cancels it. Completion now uses a pop, confetti burst, and smooth collapse; reduced-motion settings skip the effects.
-
-After saving an evening cooldown, **Submit** puts the unchecked task away from that evening board. It remains unfinished and returns to morning carry-forward on its scheduled date; submitting a cooldown does not add a completion record.
 
 ## Private access from other devices
 The app can stay bound to localhost behind Tailscale Serve. Install Tailscale on each device and sign in to the same personal account. Use `tailscale serve --bg http://127.0.0.1:8765` for private HTTPS; do not enable Funnel. In the ignored `config.local.json`, `remote_access` contains `origin` (the exact HTTPS ts.net address, no trailing slash) and `login` (the authorized Tailscale account). Restart the journal after configuration. Requests must match the configured account identity supplied by Serve and the exact origin. Keep the backend bound to loopback; never expose it directly or trust identity headers from an untrusted proxy.

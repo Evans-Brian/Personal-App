@@ -27,6 +27,14 @@ function recoverDraft(){
     const draft=drafts[0];
     if(!draft) return;
     if(draft.content.trim()===entry.sections[period].trim()) {localStorage.removeItem(draft.key);return;}
+    if(typeof TaskBoard!=='undefined' && draft.baseContent!==entry.sections[period]){
+      const updated=TaskBoard.rebase(period,draft.baseContent,entry.sections[period],draft.content);
+      if(updated!==null){
+        draft.content=updated;
+        draft.baseContent=entry.sections[period];
+        draft.revision=entry.revision;
+      }
+    }
     const changedOnDisk=entry.revision!==draft.revision && draft.baseContent!==entry.sections[period];
     draftBase=draft.baseContent ?? null;
     const latest=entry;
@@ -51,6 +59,7 @@ function clearDrafts(){
 // Keep a downloadable copy of both versions before retiring recovery keys.
 function showConflict(latest){
   el('journal-conflict')?.remove();
+  el('save').disabled=true;
   const panel=document.createElement('section');panel.id='journal-conflict';panel.className='card';
   const title=document.createElement('h3');title.textContent='Review your recovered draft';panel.append(title);
   const help=document.createElement('p');help.textContent='Your draft is still in the editor. Compare it with the saved version below. Both versions will be backed up before you choose.';panel.append(help);
@@ -70,7 +79,7 @@ function showConflict(latest){
       for(const item of backup.browserDrafts)if(localStorage.getItem(item.key)===item.value)localStorage.removeItem(item.key);
       entry=latest;draftBase=latest.sections[period];activeDraftKey=null;recoveredDraftKey=null;
       dirty=useDraft;draftStored=false;showEditor(useDraft?backup.draft:latest.sections[period]);
-      if(useDraft)storeDraft();panel.remove();
+      if(useDraft)storeDraft();panel.remove();el('save').disabled=false;
       status(useDraft?'Draft kept. Review your edits, then save. Both versions are backed up in this browser.':'Saved note loaded. Your previous draft is backed up in this browser.');
     }catch{status('Could not back up both versions. Download them before continuing; your draft has been kept.',true);}
   };
@@ -143,7 +152,7 @@ function showIntake(habits){
   amount.onchange=()=>{drank.dataset.edited='true';changed();};
 }
 
-function enableEveningTaskDrag(list, dropTask) {
+function enableTaskDrag(list, dropTask) {
   let drag=null, target=null, frame=0;
 
   function updateTarget(x,y) {
@@ -151,7 +160,7 @@ function enableEveningTaskDrag(list, dropTask) {
     target=null;
     const bounds=list.getBoundingClientRect();
     if(x<bounds.left || x>bounds.right || y<bounds.top || y>bounds.bottom)return;
-    for(const row of list.children){
+    for(const row of list.querySelectorAll('.taskrow[data-index]')){
       if(row.hidden)continue;
       const rect=row.getBoundingClientRect();
       if(y>rect.bottom)continue;
@@ -194,7 +203,7 @@ function enableEveningTaskDrag(list, dropTask) {
     if(!handle || busy || drag || !event.isPrimary || event.button!==0)return;
     const {pointerId,clientX,clientY}=event;
     handle.setPointerCapture(pointerId);
-    drag={row:handle.closest('.evening-task'),pointerId,startX:clientX,startY:clientY,moved:false};
+    drag={row:handle.closest('.taskrow'),pointerId,startX:clientX,startY:clientY,moved:false};
   });
   list.addEventListener('pointermove',event=>{
     if(drag?.pointerId!==event.pointerId)return;
@@ -220,15 +229,7 @@ function enableEveningTaskDrag(list, dropTask) {
 
 function content() {
   if (!guided) return el('entry').value;
-  if(period==='morning'){
-    const ownPrefix=entry.date+':[If time] ';
-    for(const key of Object.keys(carryChoices))if(key.startsWith(ownPrefix) && String(carryChoices[key]).startsWith('Skipped until '))delete carryChoices[key];
-    for(const row of document.querySelectorAll('.optional-plan-row')){
-      const text=row.querySelector('.plan-input').value.trim();
-      if(text && row.querySelector('.do-later-check').checked)carryChoices[ownPrefix+text]='Skipped until '+row.querySelector('.do-later-date').value;
-    }
-  }
-  const prefix=period==='evening'?JournalPlans.serialize(reviewTasks.map((t,i)=>({...t,done:el(`plan-done-${i}`).checked})))+`### Daily ratings\n\nDay satisfaction: ${el('rating-good').value || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${el('rating-productive').value || 'unrated'}\nProductivity scale: 10\n\n`:'';
+  const prefix=period==='evening'?JournalPlans.serialize(reviewTasks)+`### Daily ratings\n\nDay satisfaction: ${el('rating-good').value || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${el('rating-productive').value || 'unrated'}\nProductivity scale: 10\n\n`:'';
   // Retain historical morning metadata without collecting a new daily sleep report.
   let metadata;
   if(period==='morning')metadata=JournalPlans.sleep(el('entry').value).metadata;
@@ -245,8 +246,7 @@ function content() {
   return (period==='morning'?'<!-- carry-review: '+encodeURIComponent(JSON.stringify(carryChoices))+' -->\n':'')+prefix+parts.map((p,i)=>{
     let answer;
     if(period==='morning' && (i===1 || i===2)){
-      const fields=document.querySelectorAll(`[id^="${i===2?'optional':'plan'}-"].plan-input`);
-      answer=[...fields].map(field=>field.value.trim()).filter(Boolean).map(s=>`- ${s}`).join('\n');
+      answer=p.answer;
     }else{
       const field=el(`answer-${i}`);
       answer=field.value.trim();
@@ -271,149 +271,9 @@ function showEditor(text, preferGuided=true) {
   el('evening-intake').hidden=!guided || period!=='evening';
   if(guided && period==='evening'){
     showIntake(JournalPlans.habits(text).value);
-    const deferred=JournalPlans.review(entry.sections.morning).choices;
-    reviewTasks=JournalPlans.reconcile(JournalPlans.morning(entry.sections.morning),JournalPlans.split(text).tasks).filter(task=>{
-      const decision=deferred[entry.date+':'+(task.original || task.text)];
-      return decision!=='Deleted' && (task.done || !(typeof decision==='string' && decision.startsWith('Skipped until ') && decision.slice(14)>entry.date));
-    });
-    const title=document.createElement('h3');title.textContent='How did your plans go?';el('plan-review').append(title);
-    const hint=document.createElement('p');hint.className='small';hint.textContent=reviewTasks.length?'Drag the handles or use the arrows to reorder. Check a task and Submit to clear it and save your evening entry.':'No tasks yet. Add an evening task below.';el('plan-review').append(hint);
-    const list=document.createElement('div');el('plan-review').append(list);
-    const rows=new Map();
-    const refreshOrder=()=>{
-      let previousVisible=null;
-      reviewTasks.forEach((task,index)=>{
-        const row=rows.get(task);list.append(row);
-        row.hidden=Boolean(task.deleted || task.submitted && (row.querySelector('input[type=checkbox]').checked || task.cooldown>entry.date));
-        row.querySelector('input[type="checkbox"]').id=`plan-done-${index}`;
-        const startsGroup=!previousVisible || task.text.startsWith('[If time] ')!==previousVisible.text.startsWith('[If time] ');
-        row.querySelector('.plan-category-title').hidden=!startsGroup;
-        row.querySelector('hr').hidden=!previousVisible || !startsGroup;
-        if(!row.hidden)previousVisible=task;
-      });
-    };
-    const move=(task,index)=>{
-      if(busy || index<0 || index>=reviewTasks.length)return;
-      const from=reviewTasks.indexOf(task);if(from<0 || from===index)return;
-      reviewTasks.splice(from,1);reviewTasks.splice(index,0,task);
-      refreshOrder();changed();status('Task order updated. Save your evening entry to keep it.');
-    };
-    enableEveningTaskDrag(list,(source,destination,after)=>{
-      const order=[...list.children];
-      const from=order.indexOf(source),to=order.indexOf(destination);
-      move(reviewTasks[from],to+Number(after)-Number(from<to));
-    });
-    reviewTasks.forEach((task,i)=>{
-      const row=document.createElement('div');row.className='evening-task';rows.set(task,row);list.append(row);
-      const divider=document.createElement('hr');divider.className='plan-group-divider';row.append(divider);
-      const toolbar=document.createElement('div');toolbar.className='task-order';row.append(toolbar);
-      const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.textContent='×';remove.setAttribute('aria-label','Delete task');
-      remove.addEventListener('click',()=>{if(busy || !confirm('Delete this task? It will no longer carry forward. Save your evening entry to keep this change.'))return;task.deleted=true;refreshOrder();changed();});row.append(remove);
-      const groupTitle=document.createElement('h4');groupTitle.className='plan-category-title';groupTitle.textContent=task.text.startsWith('[If time] ')?'Secondary Tasks':'Priority Tasks';row.insertBefore(groupTitle,toolbar);
-      const handle=document.createElement('button');handle.type='button';handle.textContent='⠿';handle.className='task-drag';handle.setAttribute('aria-label','Drag to reorder task');toolbar.append(handle);
-      for(const [symbol,delta,name] of [['↑',-1,'up'],['↓',1,'down']]){
-        const button=document.createElement('button');button.type='button';button.textContent=symbol;button.setAttribute('aria-label','Move task '+name);
-        button.addEventListener('click',()=>{let target=reviewTasks.indexOf(task)+delta;while(target>=0 && target<reviewTasks.length && rows.get(reviewTasks[target]).hidden)target+=delta;move(task,target);button.focus();});toolbar.append(button);
-      }
-      const label=document.createElement('label');label.className='plan-check';
-      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.id=`plan-done-${i}`;checkbox.checked=task.done;checkbox.addEventListener('change',changed);
-      const span=document.createElement('span');span.textContent=(task.followup?'Follow-up: ':'')+task.text.replace(/^\[If time\] /,'')+(task.earlier?' (from an earlier version of your morning plans)':'');label.append(checkbox,span);
-      const taskLine=document.createElement('div');taskLine.className='task-submit-line';taskLine.append(label);row.append(taskLine);
-      const submit=document.createElement('button');submit.type='button';submit.textContent='Submit';submit.title='Save this evening entry and clear a completed task or a task on cooldown';taskLine.append(submit);
-      submit.addEventListener('click',async()=>{
-        if(busy)return;
-        const deferred=!checkbox.checked && task.cooldown>entry.date;
-        if(!checkbox.checked && !deferred){status('Check the task as done or set a cooldown before submitting.',true);return;}
-        const previous=task.submitted;task.submitted=true;controls(true);status(deferred?'Saving cooldown…':'Saving completion…');
-        try{
-          const saved=await request('/api/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:entry.date,period,content:content(),revision:entry.revision})});
-          try{clearDrafts();}catch{}
-          entry=saved;draftBase=saved.sections[period];dirty=false;draftStored=false;el('journal-conflict')?.remove();
-          submit.textContent=deferred?'✓ Scheduled':'✓ Done';
-          await celebrateTask(row,submit);
-          refreshOrder();status(saved.warning || (deferred?'Task put away until '+task.cooldown+'. It is still unfinished.':'Completed! Evening entry saved. Find this task in Completed tasks.'),Boolean(saved.warning));loadHistory();
-        }catch(error){
-          task.submitted=previous;
-          if(error.status===409){try{showConflict(await request(`/api/entry?date=${encodeURIComponent(entry.date)}`));}catch(refreshError){status(refreshError.message,true);}}
-          else status(error.message,true);
-        }finally{controls(false);}
-      });
-      const cooldown=document.createElement('details');cooldown.className='task-cooldown';
-      const cooldownTitle=document.createElement('summary');cooldownTitle.textContent=task.cooldown?'On cooldown until '+task.cooldown:'Do later';cooldown.append(cooldownTitle);row.append(cooldown);
-      const dateInput=document.createElement('input');dateInput.type='date';dateInput.setAttribute('aria-label','Bring task back on');
-      const tomorrow=new Date(entry.date+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);dateInput.min=tomorrow.toISOString().slice(0,10);dateInput.value=task.cooldown || dateInput.min;
-      const days=document.createElement('input');days.type='number';days.min='1';days.max='3650';days.value='1';days.setAttribute('aria-label','Days to skip');
-      const setDays=count=>{const date=new Date(entry.date+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+count);dateInput.value=date.toISOString().slice(0,10);};
-      for(const [label,count] of [['Tomorrow',1],['In a week',7]]){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',()=>setDays(count));cooldown.append(button);}
-      days.addEventListener('input',()=>{if(days.validity.valid && days.value)setDays(Number(days.value));});cooldown.append(days,dateInput);
-      const apply=document.createElement('button');apply.type='button';apply.textContent='Save cooldown';cooldown.append(apply);
-      const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Clear cooldown';cooldown.append(cancel);
-      const saveCooldown=async value=>{
-        if(busy)return;
-        if(value && (!dateInput.validity.valid || value<=entry.date)){status('Choose a date after this journal day.',true);return;}
-        if(checkbox.checked && value){status('Uncheck this task before putting it on cooldown.',true);return;}
-        const previous=task.cooldown;task.cooldown=value;controls(true);
-        try{
-          const saved=await request('/api/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:entry.date,period,content:content(),revision:entry.revision})});
-          try{clearDrafts();}catch{}entry=saved;draftBase=saved.sections[period];dirty=false;draftStored=false;
-          cooldownTitle.textContent=value?'On cooldown until '+value:'Do later';cooldown.open=false;
-          row.classList.toggle('on-cooldown',Boolean(value));status(saved.warning || (value?'Evening saved. This task will return to morning carry-forward on '+value+'.':'Evening saved. Cooldown cleared.'),Boolean(saved.warning));loadHistory();
-        }catch(error){task.cooldown=previous;if(error.status===409){try{showConflict(await request(`/api/entry?date=${encodeURIComponent(entry.date)}`));}catch(refreshError){status(refreshError.message,true);}}else status(error.message,true);}
-        finally{controls(false);}
-      };
-      apply.addEventListener('click',()=>saveCooldown(dateInput.value));cancel.addEventListener('click',()=>saveCooldown(null));row.classList.toggle('on-cooldown',Boolean(task.cooldown));
-      const tools=document.createElement('details');tools.className='task-edit';
-      const summary=document.createElement('summary');summary.textContent=task.followup?'Edit follow-up':'Edit task / add follow-up';tools.append(summary);
-      const editLabel=document.createElement('label');editLabel.textContent='Evening description';
-      const edit=document.createElement('input');edit.type='text';edit.value=task.text.replace(/^\[If time\] /,'');edit.maxLength=1000;editLabel.append(edit);tools.append(editLabel);
-      const original=task.original || task.text;
-      const context=document.createElement('p');context.className='small';context.textContent=task.followup?'Follow-up to: '+(task.parent || '').replace(/^\[If time\] /,''):(task.eveningAdded?'Added this evening: ':'Morning plan: ')+original.replace(/^\[If time\] /,'');tools.append(context);
-      edit.addEventListener('input',()=>{
-        task.original=original;const prefix=original.startsWith('[If time] ')?'[If time] ':'';
-        task.text=edit.value.trim()?prefix+edit.value.trim():original;span.textContent=task.text.replace(/^\[If time\] /,'');changed();
-      });
-      const nextLabel=document.createElement('label');nextLabel.textContent='What still needs doing?';
-      const next=document.createElement('input');next.type='text';next.maxLength=1000;next.placeholder='Describe the remaining work';nextLabel.append(next);tools.append(nextLabel);
-      const add=document.createElement('button');add.type='button';add.textContent='+ Add follow-up';
-      add.addEventListener('click',()=>{
-        if(busy || !next.value.trim())return;
-        const prefix=task.text.startsWith('[If time] ')?'[If time] ':'';
-        const text=prefix+next.value.trim();
-        const current=content();reviewTasks=JournalPlans.split(current).tasks;
-        reviewTasks.push({text,original:text,done:false,followup:crypto.randomUUID(),parent:original});
-        const parsed=JournalPlans.split(current);
-        const ratings=`### Daily ratings\n\nDay satisfaction: ${parsed.ratings.good || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${parsed.ratings.productive || 'unrated'}\nProductivity scale: 10\n\n`;
-        showEditor(JournalPlans.serialize(reviewTasks)+ratings+parsed.body+JournalPlans.serializeHabits(JournalPlans.habits(current).value)+JournalPlans.serializeJO(JournalPlans.jo(current).value));changed();
-        status('Follow-up added. Save your evening entry to keep it and include it in the next carry-forward review.');
-      });tools.append(add);row.append(tools);
-
-    });
-    refreshOrder();
-  }
-  if(guided && period==='evening'){
-    const addSection=document.createElement('div');addSection.className='evening-add';
-    const title=document.createElement('h3');title.textContent='Add an evening task';addSection.append(title);
-    for(const [category,prefix] of [['Priority Tasks',''],['Secondary Tasks','[If time] ']]){
-      const row=document.createElement('div');row.className='optional-plan-row';
-      const input=document.createElement('input');input.type='text';input.maxLength=1000;input.className='plan-input';input.placeholder=category;input.setAttribute('aria-label','New evening task: '+category);
-      const button=document.createElement('button');button.type='button';button.textContent='+ Add to '+category.toLowerCase();
-      const addTask=()=>{
-        if(busy || !input.value.trim())return;
-        const taskText=prefix+input.value.trim(),current=content(),parsed=JournalPlans.split(current);
-        if(parsed.tasks.some(task=>task.text.toLowerCase()===taskText.toLowerCase())){status('That task is already in this checklist.',true);return;}
-        parsed.tasks.push({text:taskText,original:taskText,done:false,eveningAdded:true});
-        const ratings=`### Daily ratings\n\nDay satisfaction: ${parsed.ratings.good || 'unrated'}\nDay satisfaction scale: 10\nProductive day: ${parsed.ratings.productive || 'unrated'}\nProductivity scale: 10\n\n`;
-        showEditor(JournalPlans.serialize(parsed.tasks)+ratings+parsed.body+JournalPlans.serializeHabits(JournalPlans.habits(current).value)+JournalPlans.serializeJO(JournalPlans.jo(current).value));changed();
-        status('Task added. Check it off if done, then save your evening entry. Unfinished tasks will be offered in carry-forward.');
-      };
-      button.addEventListener('click',addTask);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();addTask();}});
-      row.append(input,button);addSection.append(row);
-    }
-    el('plan-review').append(addSection);
-  }
-  if(guided && period==='evening'){
+    reviewTasks=JournalPlans.split(text).tasks;
     const ratings=JournalPlans.split(text).ratings;
-    const title=document.createElement('h3');title.textContent='Rate your day';el('plan-review').append(title);
+
     for(const [key,question] of [['good','How satisfying was today overall?'],['productive','Was this a productive day? Grade on a curve for weekends']]){
       const label=document.createElement('label');label.className='rating-label';label.textContent=question;
       const select=document.createElement('select');select.id=`rating-${key}`;
@@ -425,11 +285,13 @@ function showEditor(text, preferGuided=true) {
       select.value=ratings[key] || '';select.addEventListener('change',changed);label.append(select);el('plan-review').append(label);
     }
   }
-  const morningPlanningGroups=[];
+  el('yesterday').replaceChildren();
+  el('first-time').replaceChildren();
+  el('extra-habits').replaceChildren();
   if(period==='morning' && yesterdayReflection){
-    const reflection=document.createElement('section');reflection.className='prompt';
+    const reflection=document.createElement('section');reflection.className='note';
     const title=document.createElement('h3');title.textContent='From yesterday: what I would do differently';
-    const answer=document.createElement('p');answer.textContent=yesterdayReflection;answer.style.whiteSpace='pre-wrap';reflection.append(title,answer);el('guided').append(reflection);
+    const answer=document.createElement('p');answer.textContent=yesterdayReflection;answer.style.whiteSpace='pre-wrap';reflection.append(title,answer);el('yesterday').append(reflection);
   }
   if(guided) parts.forEach((part,i)=>{
     const group=document.createElement('div'); group.className='prompt';
@@ -440,21 +302,7 @@ function showEditor(text, preferGuided=true) {
     hint.textContent=isProductivityTime
       ? 'Minutes from waking up to starting your first productive activity. Leave blank if you haven’t started yet.'
       : hints[period][i];
-    if(period==='morning' && (i===1 || i===2)){
-      const fieldPrefix=i===2?'optional':'plan';
-      label.htmlFor=fieldPrefix+'-0';hint.textContent='Things you would like to move forward, experience, or follow up on. Add more items as needed.';
-      if(i===2)hint.textContent='Lower-priority tasks to tackle after your priorities, if time and energy allow. Add as many as you need.';
-      group.append(label,hint);const plans=JournalPlans.items(part.answer);
-      for(let n=0;n<(i===2?Math.max(1,plans.length):Math.max(4,plans.length));n++){
-        const field=document.createElement('input');field.type='text';field.id=`${fieldPrefix}-${n}`;field.value=plans[n] || '';field.placeholder=`Entry ${n+1}`;field.setAttribute('aria-label',`${i===2?'Secondary':'Priority'} task ${n+1}`);field.setAttribute('aria-describedby',hint.id);field.className='plan-input';field.hidden=i===2 && n>=Math.max(1,plans.length);field.addEventListener('input',changed);group.append(i===2?optionalPlanRow(field):morningTaskRow(field));
-      }
-      {
-        const add=document.createElement('button');add.id='add-'+fieldPrefix;add.type='button';add.textContent='+ Add item';
-
-        add.addEventListener('click',()=>{if(!busy)revealPlan(fieldPrefix,true);});group.append(add);
-      }
-      morningPlanningGroups.push(group);return;
-    }
+    if(period==='morning' && (i===1 || i===2))return;
     const answer=document.createElement(isProductivityTime?'input':'textarea');
     answer.id=`answer-${i}`;
     if(isProductivityTime){
@@ -465,15 +313,14 @@ function showEditor(text, preferGuided=true) {
       answer.max='1440';
       answer.step='1';
     }else{
-      answer.rows=period==='evening'&&i===0?6:3;
+      answer.rows=1;
     }
     answer.value=part.answer;
     answer.setAttribute('aria-describedby',hint.id); answer.addEventListener('input',changed);
     group.append(label,hint,answer);
-    if(isProductivityTime)morningPlanningGroups.push(group);
+    if(isProductivityTime)el('first-time').append(group);
     else el('guided').append(group);
   });
-  el('guided').prepend(...morningPlanningGroups);
   if(guided && period==='evening'){
     const value=JournalPlans.jo(text).value;
     const box=document.createElement('section');box.className='prompt';
@@ -485,113 +332,38 @@ function showEditor(text, preferGuided=true) {
     const whyLabel=document.createElement('label');whyLabel.textContent='Why?';
     const why=document.createElement('textarea');why.id='jo-why';why.rows=3;why.value=value.why || '';whyLabel.append(why);
     jo.addEventListener('change',()=>{extra.hidden=!jo.checked;changed();});worth.addEventListener('change',changed);why.addEventListener('input',changed);
-    extra.append(worthLabel,whyLabel);box.append(label,extra);el('guided').append(box);
+    extra.append(worthLabel,whyLabel);box.append(label,extra);el('extra-habits').append(box);
   }
-  renderCarryover();
   el('guided').hidden=!guided; el('freeform').hidden=guided; el('entry').value=text;
-  el('mode').textContent=guided?'Write freely in Markdown':'Use guided prompts';
   el('mode').disabled=busy || !entry || (!guided && !parts.length);
-  el('mode-hint').textContent=guided?'All prompts are optional.':parts.length?'Your headings and answers stay in the same note.':'This custom note stays in the Markdown editor to preserve its structure.';
+  el('mode-hint').hidden=guided;
+  el('mode-hint').textContent=parts.length?'Markdown · Save edits to update the lists.':'This custom note stays in Markdown to preserve its structure.';
+  window.PersonalUI?.editor();
 }
-function morningTaskRow(field,optional=false){
-  const row=document.createElement('div');row.className='morning-task';row.append(field);
-  const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.textContent='×';remove.setAttribute('aria-label','Delete task');
-  remove.addEventListener('click',()=>{
-    if(busy || !confirm('Delete this task? It will no longer carry forward. Save your morning entry to keep this change.'))return;
-    const text=(optional?'[If time] ':'')+field.value.trim();
-    if(field.value.trim())carryChoices[entry.date+':'+text]='Deleted';
-    row.remove();changed();
-  });row.append(remove);return row;
-}
-function optionalPlanRow(field){
-  const row=morningTaskRow(field,true);row.classList.add('optional-plan-row');
-  const label=document.createElement('label');label.className='do-later-label';
-  const check=document.createElement('input');check.type='checkbox';check.className='do-later-check';label.append(check,document.createTextNode('Do Later'));
-  const calendar=document.createElement('input');calendar.type='date';calendar.className='do-later-date';calendar.setAttribute('aria-label','Return date for '+(field.value || 'secondary task'));
-  const tomorrow=new Date(entry.date+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);calendar.min=tomorrow.toISOString().slice(0,10);
-  const decision=carryChoices[entry.date+':[If time] '+field.value.trim()];
-  check.checked=typeof decision==='string' && decision.startsWith('Skipped until ');
-  calendar.value=check.checked?decision.slice(14):calendar.min;calendar.hidden=!check.checked;
-  check.addEventListener('change',()=>{calendar.hidden=!check.checked;changed();});
-  calendar.addEventListener('change',()=>{
-    if(!calendar.value || calendar.value<calendar.min){calendar.value=calendar.min;status('Choose a date after this journal day.',true);}
-    changed();
-  });
-  row.append(label,calendar);return row;
-}
-function revealPlan(prefix,focus=false){
-  const n=Math.max(-1,...[...document.querySelectorAll(`[id^="${prefix}-"].plan-input`)].map(field=>Number(field.id.split("-").at(-1))))+1;
-  const field=document.createElement('input');field.type='text';field.id=`${prefix}-${n}`;
-  field.placeholder=`Entry ${n+1}`;field.className='plan-input';
-  field.setAttribute('aria-label',`${prefix==='optional'?'Secondary':'Priority'} task ${n+1}`);field.setAttribute('aria-describedby',prefix==='optional'?'answer-hint-2':'answer-hint-1');
-  field.addEventListener('input',changed);el('add-'+prefix).before(prefix==='optional'?optionalPlanRow(field):morningTaskRow(field));
-  if(focus)field.focus();
-  return field;
-}
-function renderCarryover(){
-  const panel=el('carryover');panel.replaceChildren();
-  if(!guided || period!=='morning')return;
-  const pending=(carryData.entries || (carryData.items || []).map(text=>({text,key:carryData.source+':'+text}))).filter(item=>!carryChoices[item.key]);
-  if(!pending.length)return;
-  const title=document.createElement('h3');title.textContent='Carry forward?';panel.append(title);
-  const hint=document.createElement('p');hint.className='small';hint.textContent='Unfinished tasks stay here across days until handled. Choose what belongs today; save your morning entry to keep your choices. Without an evening checklist, completion is unknown.';panel.append(hint);
-  for(const item of pending){
-    const task=item.text, key=item.key, text=task.replace(/^\[If time\] /,'');
-    const row=document.createElement('div');row.className='carry-row';
-    const label=document.createElement('p');label.textContent=text;row.append(label);
-    const source=document.createElement('p');source.className='small';source.textContent=`From ${item.source || carryData.source}${(item.reviewed ?? carryData.reviewed)?' · not checked off':' · completion unknown'}`;row.append(source);
-    if(!carryChoices[key]){
-      const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.textContent='×';remove.setAttribute('aria-label','Dismiss carried-over task without completing it');
-      remove.addEventListener('click',()=>{if(busy || !confirm('Dismiss this task without completing it? Save your morning entry to keep this change.'))return;carryChoices[key]='Deleted';changed();renderCarryover();});row.append(remove);
-    }
-    const doneLabel=document.createElement('label');doneLabel.className='plan-check';
-    const done=document.createElement('input');done.type='checkbox';done.checked=carryChoices[key]==='Completed';
-    done.disabled=busy;
-    const doneText=document.createElement('span');doneText.textContent='Already done';doneLabel.append(done,doneText);row.append(doneLabel);
-    done.addEventListener('change',()=>{if(busy)return;if(done.checked)carryChoices[key]='Completed';else delete carryChoices[key];changed();renderCarryover();});
-    for(const [action,prefix] of [['Add to Priority Tasks','plan'],['Add to Secondary Tasks','optional'],['Skip today',null],['Skip for a week','week'],['Skip for n days','custom']]){
-      let daysInput;
-      if(prefix==='custom'){
-        const label=document.createElement('label');label.textContent='Days to skip';
-        daysInput=document.createElement('input');daysInput.type='number';daysInput.min='1';daysInput.max='3650';daysInput.step='1';daysInput.value='2';daysInput.disabled=busy;label.append(daysInput);row.append(label);
-      }
-      const button=document.createElement('button');button.textContent=action;button.disabled=busy;
-      button.addEventListener('click',()=>{
-        if(busy)return;
-        if(prefix===null || prefix==='week' || prefix==='custom'){
-          const days=prefix==='week'?7:prefix==='custom'?Number(daysInput.value):1;
-          if(!Number.isInteger(days) || days<1 || days>3650){status('Enter a whole number of days from 1 to 3650.',true);return;}
-          const due=new Date(entry.date+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+days);
-          carryChoices[key]='Skipped until '+due.toISOString().slice(0,10);changed();renderCarryover();return;
-        }
-        if(prefix){
-          const all=[...document.querySelectorAll('.plan-input')];
-          const existing=all.find(field=>field.value.trim().toLowerCase()===text.toLowerCase());
-          if(existing){
-            const category=existing.id.startsWith('optional-')?'Secondary Tasks':'Priority Tasks';
-            carryChoices[key]='Added to '+category;changed();renderCarryover();
-            status(`Already in today’s ${category}. Cleared from carry-forward; save your morning entry to keep this choice.`);return;
-          }
-          const slot=[...document.querySelectorAll(`[id^="${prefix}-"].plan-input`)].find(field=>!field.value.trim()) || revealPlan(prefix);
-          slot.value=text;slot.hidden=false;
-        }
-        carryChoices[key]=prefix?`Added to ${prefix==='plan'?'Priority Tasks':'Secondary Tasks'}`:'Skipped today';
-        changed();renderCarryover();
-      });row.append(button);
-    }
-    panel.append(row);
-  }
-}
-function changed(){dirty=true;if(storeDraft())status('Draft saved in this browser · not yet saved to your vault');}
+function changed(){dirty=true;if(storeDraft())status('Draft saved on this device');}
 el('date').value = JournalPlans.journalDay(initialNow);
-function status(message, error=false) { el('status').textContent=message; el('status').className=error?'error':''; }
-function controls(value) { busy=value; for(const id of ['date','previous-day','next-day','morning','evening','save','reload','entry']) el(id).disabled=value || (!entry && ['save','entry'].includes(id)); for(const area of document.querySelectorAll('#daily-habits input, #daily-habits select, #daily-habits button, #guided textarea, #guided input, #guided button, #plan-review input, #plan-review select, #plan-review button, #carryover button')) area.disabled=value || !entry; el('mode').disabled=value || !entry || (!guided && !parsePrompts(el('entry').value)); renderCarryover(); }
+function status(message, error=false) {
+  el('status').textContent=message;
+  el('status').className=error?'error':'';
+  el('save').hidden=el('revert').hidden=!dirty;
+  if(error)window.PersonalUI?.pane('notes');
+}
+function controls(value) {
+  busy=value;
+  for(const id of ['date','previous-day','next-day','morning','evening','reload'])el(id).disabled=value;
+  el('entry').disabled=value||!entry;
+  el('save').disabled=value||!entry||Boolean(el('journal-conflict'));
+  for(const area of document.querySelectorAll('#daily-habits input, #daily-habits select, #daily-habits button, #guided textarea, #guided input, #guided button, #task-board button, #extra-habits textarea'))area.disabled=value||!entry;
+  el('mode').disabled=value||!entry||(!guided&&!parsePrompts(el('entry').value));
+  window.PersonalUI?.board();
+}
 function render() {
   el('morning-walk').checked=entry.morning_walk===true;
-  el('walk-status').textContent='';
+  el('walk-status').textContent=entry.morning_walk===false?'No':'';
+  el('no-walk').hidden=entry.morning_walk!=null;
   for(const name of ['morning','evening']) el(name).setAttribute('aria-pressed', String(period===name));
-  el('heading').textContent=period==='morning'?'Start where you are.':'Let the day settle.';
-  el('save').textContent=`Save ${period} entry`;
+
+  el('save').textContent='Save entry';
   showEditor(entry.sections[period]); el('file').textContent=entry.path;
 }
 async function request(url, options) { const response=await fetch(url,options); const data=await response.json(); if(!response.ok) {const error=new Error(data.error || 'Could not complete the request.');error.status=response.status;throw error;} return data; }
@@ -605,7 +377,7 @@ async function load() {
       const match=body.match(/^### What would I do differently if I replayed today\?[^\S\r\n]*\r?\n([\s\S]*?)(?=^### |$(?![\s\S]))/m);
       yesterdayReflection=match?match[1].trim():'';
     }
-    dirty=false; draftBase=entry.sections[period]; el('journal-conflict')?.remove(); activeDraftKey=null; recoveredDraftKey=null; draftStored=false; render(); status(entry.exists?'Note loaded.':'A fresh page. Your file will be created when you save.');recoverDraft();loadOuraDay(); }
+    dirty=false; draftBase=entry.sections[period]; el('journal-conflict')?.remove(); activeDraftKey=null; recoveredDraftKey=null; draftStored=false; render(); status('');recoverDraft();loadOuraDay(); }
   catch(error) { entry=null; status(error.message,true); }
   finally { controls(false); }
 }
@@ -625,7 +397,7 @@ for(const [id,offset] of [['previous-day',-1],['next-day',1]]){
   });
 }
 
-for(const name of ['morning','evening']) el(name).addEventListener('click',()=>{if(name===period || !mayLeave()) return; period=name; load();});
+for(const name of ['morning','evening']) el(name).addEventListener('click',()=>{if(name===period || busy || !mayLeave())return; period=name; window.PersonalUI?.pane(period==='morning'?'tasks':'notes');load();});
 el('entry').addEventListener('input',()=>{changed(); el('mode').disabled=!parsePrompts(el('entry').value);});
 el('mode').addEventListener('click',()=>showEditor(content(), !guided));
 el('reload').addEventListener('click',async()=>{
@@ -635,7 +407,7 @@ el('reload').addEventListener('click',async()=>{
 });
 el('save').addEventListener('click',async()=>{
   if(busy || !entry)return;
-  const firstProductivity=document.querySelector('#guided input[name="first-productivity-minutes"]');
+  const firstProductivity=document.querySelector('#first-time input[name="first-productivity-minutes"]');
   if(firstProductivity && !firstProductivity.reportValidity())return;
   controls(true); status('Saving…');
   try { const saved=await request('/api/entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:entry.date,period,content:content(),revision:entry.revision})}); try{clearDrafts();}catch{} entry=saved; draftBase=saved.sections[period];el('journal-conflict')?.remove(); dirty=false;draftStored=false;render();status(saved.warning || 'Saved to your vault.',Boolean(saved.warning));loadHistory(); }
@@ -667,8 +439,9 @@ async function loadHistory(){
     for(const item of [...dates.values()].sort((a,b)=>b.date.localeCompare(a.date))){
       const row=document.createElement('button');row.className='history-row';
       row.textContent=`${item.date} · Morning: ${item.morning} · Evening: ${item.evening}`;
-      row.addEventListener('click',()=>{if(busy || !mayLeave())return;el('date').value=item.date;load();});el('history').append(row);
+      row.addEventListener('click',()=>window.PersonalUI.openDay(item.date,'notes'));el('history').append(row);
     }
+    window.PersonalUI?.filter('history');
   }catch(error){el('history').textContent=error.message;}
 }
 function renderTrends(entries){
@@ -696,15 +469,20 @@ function renderTrends(entries){
     el('trends').append(line);
   }
 }
-el('history').parentElement.addEventListener('toggle',()=>{if(el('history').parentElement.open)loadHistory();});
+
 function renderOuraScores(records,day){
   el('oura-day').textContent=new Date(day+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});el('oura-day').title=day;
   el('oura-stats').replaceChildren();
   for(const [kind,label] of [['daily_sleep','Sleep'],['daily_readiness','Readiness'],['daily_activity','Activity']]){
     const score=records.find(record=>record.kind===kind)?.data?.score,known=typeof score==='number' && Number.isFinite(score) && score>=0 && score<=100;
-    const card=document.createElement('div');card.className='oura-score';card.setAttribute('role','group');card.setAttribute('aria-label',`${label}: ${known?score+' out of 100':'no score'} for ${day}`);card.title=card.getAttribute('aria-label');
+    const card=document.createElement('div');card.className='dial';card.setAttribute('role','group');card.setAttribute('aria-label',`${label}: ${known?score+' out of 100':'no score'} for ${day}`);card.title=card.getAttribute('aria-label');
     const title=document.createElement('span');title.textContent=label;
-    const value=document.createElement('strong');value.textContent=known?String(score):'—';card.append(title,value);el('oura-stats').append(card);
+    const value=document.createElement('strong');value.textContent=known?String(score):'—';card.append(title,value);
+    if(value.style){
+      value.className='ring';
+      value.style.setProperty('--score', (known?score:0)+'%');
+    }
+    el('oura-stats').append(card);
   }
 }
 function ouraMessage(message='',error=false){el('oura-status').textContent=message;el('oura-status').hidden=!message;el('oura-status').className=error?'error':'';}
@@ -737,7 +515,8 @@ async function saveMorningWalk(){
     // Share only this flag across periods. Don't submit or re-render an unfinished draft.
     entry=await post('/api/morning-walk',{date:entry.date,checked:box.checked,revision:entry.revision});
     if(dirty)storeDraft();
-    notice.textContent='Saved';
+    notice.textContent=box.checked?'Saved':'No';
+    el('no-walk').hidden=true;
   }catch(error){
     box.checked=entry.morning_walk===true;
     notice.className='small error';
@@ -782,6 +561,7 @@ async function loadTaskHistory(){
       const dates=document.createElement('small');dates.textContent=`Created ${task.created} · Completed ${task.completed}`;
       row.append(name,document.createElement('br'),dates);panel.append(row);
     }
+    window.PersonalUI?.filter('task-history');
   }catch(error){el('task-history').textContent=error.message;}
 }
 

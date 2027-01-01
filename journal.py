@@ -6,9 +6,12 @@ import os
 import re
 import tempfile
 import threading
+from collections import OrderedDict
+from uuid import uuid4
 import json
 from urllib.parse import unquote
 from task_history import archive, evening_tasks, plans as morning_plans
+from task_edits import patch_tasks
 from day_context import day_context, add_day_context, morning_walk, set_morning_walk
 from migrate_evening_prompts import COMBINED_PROMPT, normalize_text as combine_evening_prompts
 from migrate_weekend_work_habits import normalize_text as remove_weekend_work_habits
@@ -33,7 +36,7 @@ class Conflict(Exception):
 
 
 class Journal:
-    def carryover(self, day):
+    def carryover(self, day, *, postponed=False):
         result = self._unresolved_carryover(day)
         latest_keys = result.pop('_latest_keys')
         decisions = {}
@@ -66,6 +69,7 @@ class Journal:
                 continue
             entries.append(item)
         source_entries = {item['key']: item for item in result['entries']}
+        upcoming = []
         for key, (chosen, action) in decisions.items():
             due = None
             if action == 'Skipped today':
@@ -77,9 +81,14 @@ class Journal:
                     continue
             if due:
                 entries = [item for item in entries if item['key'] != key]
-                if (due <= day and len(key) > 11 and key[10] == ':'
-                        and latest_keys.get(key[11:], key) == key):
-                    entries.append(source_entries.get(key, {'key': key, 'text': key[11:], 'source': key[:10], 'reviewed': False}))
+                if len(key) > 11 and key[10] == ':' and latest_keys.get(key[11:], key) == key:
+                    item = source_entries.get(key, {'key': key, 'text': key[11:], 'source': key[:10], 'reviewed': False})
+                    if due <= day:
+                        entries.append(item)
+                    if postponed and due >= day:
+                        upcoming.append({**item, 'due': due, 'postponed': chosen})
+        if postponed:
+            return upcoming
         result['entries'] = entries
         result['items'] = [item['text'] for item in entries]
         return result
@@ -120,6 +129,7 @@ class Journal:
             if result['source'] is None:
                 result.update(source=path.stem, reviewed=bool(checks))
             done = [task['text'] for task in tasks if task['done'] or task.get('deleted')]
+            details = {task['text']: {k: task[k] for k in ('note', 'time') if task.get(k)} for task in tasks}
             for item in plans:
                 key = path.stem + ':' + item
                 if item in seen:
@@ -131,12 +141,14 @@ class Journal:
                 if item in done:
                     done.remove(item)
                 elif key not in resolved:
-                    result['entries'].append({'key': key, 'text': item, 'source': path.stem, 'reviewed': bool(checks)})
+                    result['entries'].append({'key': key, 'text': item, 'source': path.stem,
+                                              'reviewed': bool(checks), **details.get(item, {})})
         return result
 
     def __init__(self, vault):
         self.vault = Path(vault).resolve()
         self.lock = threading.Lock()
+        self.task_undo = OrderedDict()
 
     def path(self, day):
         if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
@@ -209,6 +221,44 @@ class Journal:
             current = self._editable_note(day, revision)
             text = add_day_context(current["markdown"], day)
             return self._write_note(day, set_morning_walk(text, checked), revision)
+
+    def change_tasks(self, day, revision, changes):
+        """Patch task regions only, in one revision-checked Markdown write."""
+        with self.lock:
+            current = self._editable_note(day, revision)
+            before = current['markdown']
+            token = changes.get('undo')
+            withdraw = set()
+            if token is not None:
+                saved = self.task_undo.get(token) if isinstance(token, str) else None
+                if not saved or saved[:2] != (day, revision):
+                    raise Conflict('This task change can no longer be undone. Reload the day to review it.')
+                text, withdraw = saved[2:]
+            else:
+                text = before
+                for period, body in patch_tasks(current['sections'], changes).items():
+                    start, end = self.bounds(text, period)
+                    nl = '\r\n' if '\r\n' in text else '\n'
+                    if start is None:
+                        text = text.rstrip('\r\n') + nl * 2 + '## ' + period.capitalize() + nl + body
+                    else:
+                        text = text[:start] + body + text[end:]
+                text = add_day_context(text, day)
+            result = self._write_note(day, text, revision)
+            added = set()
+            try:
+                archive(self, write=True, added=added, undo=withdraw)
+            except (ValueError, OSError) as exc:
+                result['warning'] = 'Task saved. Could not update completion history: ' + str(exc)
+            if token is None:
+                result['undo'] = uuid4().hex
+                new_completions = {key for key in added if key.split(':')[1] == day}
+                self.task_undo[result['undo']] = (day, result['revision'], before, new_completions)
+                if len(self.task_undo) > 16:
+                    self.task_undo.popitem(last=False)
+            else:
+                self.task_undo.pop(token)
+            return result
 
     def save(self, day, period, content, revision):
         if period not in PROMPTS or not isinstance(content, str):

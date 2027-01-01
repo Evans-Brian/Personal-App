@@ -6,7 +6,9 @@
   let timer;
   function refresh(){
     window.clearTimeout(timer);
-    const now=new Date(),hour=now.getHours(),night=hour>=21 || hour<7;
+    let preference='auto';
+    try{preference=localStorage.getItem('personal-appearance')||preference;}catch{}
+    const now=new Date(),hour=now.getHours(),night=preference==='night'||(preference==='auto'&&(hour>=21 || hour<7));
     root.dataset.theme=night?'night':'day';
     bar?.setAttribute('content',night?'#171e1d':dayColor);
     const next=new Date(now);
@@ -18,5 +20,7 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('focus',refresh);
   window.addEventListener('pageshow',refresh);
+  window.addEventListener('appearancechange',refresh);
+  window.addEventListener('storage',refresh);
   refresh();
 })();
