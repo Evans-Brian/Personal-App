@@ -273,14 +273,6 @@
       const unit=document.createElement('span');unit.className='row';unit.innerHTML='<small>min</small>';unit.prepend(field);line.append(unit);
     }
     if(guided && period==='evening'){
-      const jo=$('#extra-habits .prompt');
-      jo.className='private-habit';
-      for(const label of jo.querySelectorAll('.plan-check')){
-        label.className='habit';
-        const text=document.createElement('span');text.className='row';
-        text.innerHTML=icon('check')+esc(label.textContent);
-        label.replaceChildren(text,label.querySelector('input'));
-      }
       rating(el('rating-good'),'Day satisfaction');rating(el('rating-productive'),'Productivity');
       const summary=()=>{
         const input=el('last-caffeine-intake');
@@ -290,13 +282,6 @@
       const box=el('caffeine-field');
       box.onclick=e=>{if(e.target.closest('button')){summary();el('caffeine-picker').open=false;}};
       box.oninput=summary;summary();
-      const drink=el('drank-alcohol'),no=el('no-drink');
-      const updateDrink=()=>{
-        no.hidden=drink.checked;
-        no.textContent=drink.dataset.edited==='true'||JournalPlans.habits(el('entry').value).value.drank_alcohol===false?'No':'Log no';
-      };
-      drink.addEventListener('change',updateDrink);updateDrink();
-      no.onclick=()=>{drink.checked=false;drink.dispatchEvent(new Event('change'));};
     }
     if(!guided)pane('notes');
     preferences();board();
@@ -391,7 +376,6 @@
     if((event.ctrlKey||event.metaKey) && event.key.toLowerCase()==='k'){event.preventDefault();search();}
     if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='q'){event.preventDefault();handlers.new($('.quick'));}
   });
-  el('no-walk').onclick=()=>{el('morning-walk').checked=false;saveMorningWalk();};
   el('revert').onclick=()=>{
     if(busy||!dirty||!confirm('Discard this unsaved reflection and restore the saved entry?'))return;
     if(el('journal-conflict')){notify('Choose a version in the draft comparison first.');return;}

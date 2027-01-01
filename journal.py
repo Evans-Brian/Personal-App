@@ -167,13 +167,19 @@ class Journal:
         for period in PROMPTS:
             start, end = self.bounds(text, period)
             sections[period] = text[start:end] if start is not None else PROMPTS[period]
-        jo = {'jo': False, 'worth_it': False, 'why': ''}
+        jo = {'jo': None, 'worth_it': None, 'why': ''}
         match = re.search(r'<!-- evening-jo: (.*?) -->', sections['evening'])
         if match:
             try:
                 value = json.loads(unquote(match[1]))
                 if isinstance(value, dict):
-                    jo.update(value)
+                    # Old evening submissions included unchecked defaults even
+                    # when untouched. Only the choice control records an explicit no.
+                    for key in ('jo', 'worth_it'):
+                        if value.get(key) is True or (value.get('v') == 2 and value.get(key) is False):
+                            jo[key] = value[key]
+                    if isinstance(value.get('why'), str):
+                        jo['why'] = value['why']
             except (ValueError, TypeError):
                 pass
         return {"jo": jo, "morning_walk": morning_walk(text), "date": day, "revision": sha256(raw).hexdigest(), "sections": sections,

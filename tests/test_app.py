@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from urllib.parse import quote
 from app import make_server
 from journal import Journal, Conflict
 from oura import OuraStore
@@ -61,6 +62,9 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(updated['sections'], record['sections'])
         self.assertEqual(updated['markdown'].count('morning_walk:'), 1)
         self.assertIs(self.journal.read(day)['morning_walk'], False)
+        cleared = self.journal.save_morning_walk(day, None, updated['revision'])
+        self.assertIsNone(cleared['morning_walk'])
+        self.assertEqual(cleared['sections'], record['sections'])
         self.assertIsNone(self.journal.read('2026-09-18')['morning_walk'])
 
     def test_walk_keeps_existing_fields_comments_and_line_endings(self):
@@ -70,13 +74,34 @@ class JournalTests(unittest.TestCase):
         original = '---\r\ncustom: keep\r\nmorning_walk: false # daily\r\n---\r\n## Morning\r\nmorning_walk: false\r\n'
         path.write_bytes(original.encode())
         revision = self.journal.read(day)['revision']
-        for invalid in (None, 0, 'false'):
+        for invalid in (0, 1, 'false', 'null', ''):
             with self.assertRaises(ValueError):
                 self.journal.save_morning_walk(day, invalid, revision)
         self.assertEqual(path.read_bytes(), original.encode())
         note = self.journal.save_morning_walk(day, True, revision)
         self.assertIn('custom: keep\r\nmorning_walk: true # daily\r\n', note['markdown'])
         self.assertIn('## Morning\r\nmorning_walk: false\r\n', note['markdown'])
+        cleared = self.journal.save_morning_walk(day, None, note['revision'])
+        self.assertIn('morning_walk: null # daily\r\n', cleared['markdown'])
+        self.assertIsNone(cleared['morning_walk'])
+
+    def test_checkin_defaults_are_unknown_until_answered(self):
+        day = '2026-09-17'
+        entry = self.journal.read(day)
+        self.assertIsNone(entry['jo']['jo'])
+        for version, answer, followup, expected in [
+                (1, False, False, (None, None)), (1, True, False, (True, None)),
+                (1, True, True, (True, True)), (2, True, False, (True, False)),
+                (2, False, None, (False, None)), (2, None, None, (None, None))]:
+            data = dict(jo=answer, worth_it=followup, why='Original text')
+            if version == 2:
+                data['v'] = version
+            marker = '<!-- evening-jo: ' + quote(json.dumps(data)) + ' -->'
+            entry = self.journal.save(day, 'evening', marker, entry['revision'])
+            saved = entry['jo']
+            self.assertEqual((saved['jo'], saved['worth_it']), expected)
+            self.assertEqual(saved['why'], data['why'])
+            self.assertIn(marker, entry['markdown'])
 
     def test_date_and_heading_validation(self):
         for day in ['../secret', '2026-02-30', '20260917']:
@@ -101,13 +126,15 @@ class JournalTests(unittest.TestCase):
             make_server(self.root/'vault', self.root/'vault'/'oura.sqlite3', 0)
 
     def test_http_flow_and_cross_origin_protection(self):
-        server = make_server(self.root/'vault', self.root/'data'/'oura.sqlite3',0)
+        server = make_server(self.root/'vault', self.root/'data'/'oura.sqlite3', 0, medication_label='Daily medication')
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         conn = http.client.HTTPConnection('127.0.0.1', server.server_port)
         self.addCleanup(conn.close)
+        conn.request('GET', '/api/config')
+        self.assertEqual(json.loads(conn.getresponse().read())['medication_label'], 'Daily medication')
         conn.request('GET','/api/entry?date=2026-09-17')
         response = conn.getresponse()
         self.assertEqual(response.status,200)
@@ -119,6 +146,13 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(response.status, expected)
             entry = json.loads(response.read())
         self.assertIs(entry['morning_walk'], True)
+        data = dict(date=entry['date'], revision=entry['revision'])
+        for payload, expected in [(data, 400), (dict(data, checked=None), 200)]:
+            conn.request('POST', '/api/morning-walk', json.dumps(payload), {'Content-Type':'application/json'})
+            response = conn.getresponse()
+            self.assertEqual(response.status, expected)
+            entry = json.loads(response.read())
+        self.assertIsNone(entry['morning_walk'])
         for asset in ('theme.js', 'bjj-player.js'):
             conn.request('GET', '/'+asset)
             response = conn.getresponse()

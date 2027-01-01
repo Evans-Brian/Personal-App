@@ -110,11 +110,13 @@ def insight_days(journal, store, screen, cutoff, start, end):
         habits = metadata(journal, key, 'evening', 'evening-habits')
         intake, late = caffeine_log(habits)
         alcohol = habits.get('drank_alcohol')
+        medication = habits.get('medication_taken')
         walk = journal.read(key)['morning_walk']
         days[key].update(productive=row.get('productive'), satisfaction=row.get('good'),
                          first=row.get('first_productivity_minutes'),
                          walk=int(walk) if walk is not None else None,
                          alcohol=int(alcohol) if isinstance(alcohol, bool) else None,
+                         medication=int(medication) if isinstance(medication, bool) else None,
                          late=int(late) if late is not None else None,
                          caffeine=int(intake[:2])*60 + int(intake[3:]) if intake and intake != 'none' else None)
     if not cutoff or through >= cutoff:

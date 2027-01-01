@@ -28,7 +28,10 @@ function recoverDraft(){
     if(!draft) return;
     if(draft.content.trim()===entry.sections[period].trim()) {localStorage.removeItem(draft.key);return;}
     if(typeof TaskBoard!=='undefined' && draft.baseContent!==entry.sections[period]){
-      const updated=TaskBoard.rebase(period,draft.baseContent,entry.sections[period],draft.content);
+      let updated=TaskBoard.rebase(period,draft.baseContent,entry.sections[period],draft.content);
+      if(updated===null && period==='evening'){
+        updated=JournalPlans.mergeHabitDraft(draft.baseContent,entry.sections.evening,draft.content);
+      }
       if(updated!==null){
         draft.content=updated;
         draft.baseContent=entry.sections[period];
@@ -134,22 +137,46 @@ function caffeinePicker(parent,habits){
   }
   box.append(label,hint,input,choices,status);parent.append(box);refresh();
 }
+function habitChoice(box,initial,onAnswer){
+  const current=typeof initial==='boolean'?initial:null;
+  box.replaceChildren();box.className='habit-answer';
+  box.dataset.edited='false';box.dataset.answer=String(current);
+  for(const [value,text] of [[null,'—'],[false,'No'],[true,'Yes']]){
+    const label=document.createElement('label'),input=document.createElement('input');
+    input.type='radio';input.name=box.id;input.value=String(value);input.checked=value===current;
+    input.setAttribute('aria-label',value===null?'Unlogged':text);
+    label.title=value===null?'Clear answer · Unlogged':text;
+    input.addEventListener('change',()=>{
+      if(!input.checked)return;
+      box.dataset.edited='true';box.dataset.answer=input.value;
+      onAnswer(value);
+    });
+    label.append(input,text);box.append(label);
+  }
+}
 function showIntake(habits){
   el('caffeine-field').replaceChildren();
   caffeinePicker(el('caffeine-field'),habits);
+  habitChoice(el('medication'),habits.medication_taken,changed);
   const drank=el('drank-alcohol'),amount=el('alcohol-amount');
-  drank.checked=habits.drank_alcohol===true;
-  drank.dataset.edited='false';
-  el('drink-count').hidden=!drank.checked;
-  amount.value=drank.checked ? habits.alcohol_amount || '' : '';
+  el('drink-count').hidden=habits.drank_alcohol!==true;
+  amount.value=habits.drank_alcohol===true ? habits.alcohol_amount || '' : '';
   if(amount.selectedIndex<0)amount.value='';
-  drank.onchange=()=>{
-    el('drink-count').hidden=!drank.checked;
-    if(!drank.checked)amount.value='';
-    drank.dataset.edited='true';
+  habitChoice(drank,habits.drank_alcohol,value=>{
+    el('drink-count').hidden=value!==true;
+    if(value!==true)amount.value='';
     changed();
-  };
+  });
   amount.onchange=()=>{drank.dataset.edited='true';changed();};
+}
+function showPrivateHabits(text){
+  const {value}=JournalPlans.jo(text),why=el('jo-why'),extra=el('jo-details');
+  const jo=el('jo'),worth=el('jo-worth');
+  extra.hidden=value.jo!==true;
+  habitChoice(jo,value.jo,answer=>{extra.hidden=answer!==true;changed();});
+  habitChoice(worth,value.worth_it,changed);
+  why.value=value.why;
+  why.oninput=()=>{jo.dataset.edited='true';changed();};
 }
 
 function enableTaskDrag(list, dropTask) {
@@ -235,13 +262,19 @@ function content() {
   if(period==='morning')metadata=JournalPlans.sleep(el('entry').value).metadata;
   else{
     let habits=JournalPlans.workHabits(JournalPlans.habits(el('entry').value).value,entry.date);
-    const caffeine=el('last-caffeine-intake'),drank=el('drank-alcohol');
+    const caffeine=el('last-caffeine-intake'),drank=el('drank-alcohol'),med=el('medication');
+    const answer=box=>box.dataset.answer==='true'?true:box.dataset.answer==='false'?false:null;
     if(caffeine.dataset.edited==='true')habits=JournalPlans.withCaffeine(habits,caffeine.dataset.intake);
+    if(med.dataset.edited==='true')habits.medication_taken=answer(med);
     if(drank.dataset.edited==='true'){
-      habits.drank_alcohol=drank.checked;
-      habits.alcohol_amount=drank.checked ? el('alcohol-amount').value || null : null;
+      habits.drank_alcohol=answer(drank);
+      habits.alcohol_amount=habits.drank_alcohol ? el('alcohol-amount').value || null : null;
     }
-    metadata=JournalPlans.serializeHabits(habits)+JournalPlans.serializeJO({jo:el('jo').checked,worth_it:el('jo-worth').checked,why:el('jo-why').value});
+    const jo=el('jo'),worth=el('jo-worth');
+    const privateHabits=jo.dataset.edited==='true'||worth.dataset.edited==='true'
+      ? JournalPlans.serializeJO({jo:answer(jo),worth_it:answer(jo)===true?answer(worth):null,why:el('jo-why').value})
+      : JournalPlans.jo(el('entry').value).metadata;
+    metadata=JournalPlans.serializeHabits(habits)+privateHabits;
   }
   return (period==='morning'?'<!-- carry-review: '+encodeURIComponent(JSON.stringify(carryChoices))+' -->\n':'')+prefix+parts.map((p,i)=>{
     let answer;
@@ -287,7 +320,6 @@ function showEditor(text, preferGuided=true) {
   }
   el('yesterday').replaceChildren();
   el('first-time').replaceChildren();
-  el('extra-habits').replaceChildren();
   if(period==='morning' && yesterdayReflection){
     const reflection=document.createElement('section');reflection.className='note';
     const title=document.createElement('h3');title.textContent='From yesterday: what I would do differently';
@@ -321,19 +353,7 @@ function showEditor(text, preferGuided=true) {
     if(isProductivityTime)el('first-time').append(group);
     else el('guided').append(group);
   });
-  if(guided && period==='evening'){
-    const value=JournalPlans.jo(text).value;
-    const box=document.createElement('section');box.className='prompt';
-    const label=document.createElement('label');label.className='plan-check';
-    const jo=document.createElement('input');jo.type='checkbox';jo.id='jo';jo.checked=value.jo===true;label.append(jo,document.createTextNode('JO'));
-    const extra=document.createElement('div');extra.hidden=!jo.checked;
-    const worthLabel=document.createElement('label');worthLabel.className='plan-check';
-    const worth=document.createElement('input');worth.type='checkbox';worth.id='jo-worth';worth.checked=value.worth_it===true;worthLabel.append(worth,document.createTextNode('Regret?'));
-    const whyLabel=document.createElement('label');whyLabel.textContent='Why?';
-    const why=document.createElement('textarea');why.id='jo-why';why.rows=3;why.value=value.why || '';whyLabel.append(why);
-    jo.addEventListener('change',()=>{extra.hidden=!jo.checked;changed();});worth.addEventListener('change',changed);why.addEventListener('input',changed);
-    extra.append(worthLabel,whyLabel);box.append(label,extra);el('extra-habits').append(box);
-  }
+  if(guided && period==='evening')showPrivateHabits(text);
   el('guided').hidden=!guided; el('freeform').hidden=guided; el('entry').value=text;
   el('mode').disabled=busy || !entry || (!guided && !parts.length);
   el('mode-hint').hidden=guided;
@@ -358,9 +378,8 @@ function controls(value) {
   window.PersonalUI?.board();
 }
 function render() {
-  el('morning-walk').checked=entry.morning_walk===true;
-  el('walk-status').textContent=entry.morning_walk===false?'No':'';
-  el('no-walk').hidden=entry.morning_walk!=null;
+  habitChoice(el('morning-walk'),entry.morning_walk,saveMorningWalk);
+  el('walk-status').textContent='';
   for(const name of ['morning','evening']) el(name).setAttribute('aria-pressed', String(period===name));
 
   el('save').textContent='Save entry';
@@ -507,23 +526,21 @@ async function ouraStatus(){
   return state;
 }
 const post=(url,data={})=>request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-async function saveMorningWalk(){
+async function saveMorningWalk(checked){
   if(busy || !entry)return;
   const box=el('morning-walk'),notice=el('walk-status');
   controls(true);notice.className='small';notice.textContent='Saving…';
   try{
     // Share only this flag across periods. Don't submit or re-render an unfinished draft.
-    entry=await post('/api/morning-walk',{date:entry.date,checked:box.checked,revision:entry.revision});
+    entry=await post('/api/morning-walk',{date:entry.date,checked,revision:entry.revision});
     if(dirty)storeDraft();
-    notice.textContent=box.checked?'Saved':'No';
-    el('no-walk').hidden=true;
+    notice.textContent='';
   }catch(error){
-    box.checked=entry.morning_walk===true;
+    habitChoice(box,entry.morning_walk,saveMorningWalk);
     notice.className='small error';
     notice.textContent=error.status===409?'Note changed. Reload the note and try again.':'Walk not saved. '+error.message;
   }finally{controls(false);}
 }
-el('morning-walk').addEventListener('change',saveMorningWalk);
 el('oura-form').addEventListener('submit',async event=>{
   event.preventDefault();
   try{await post('/api/oura/setup',{client_id:el('oura-client-id').value,client_secret:el('oura-client-secret').value});el('oura-client-secret').value='';await ouraStatus();ouraMessage('Settings saved. Click Connect Oura to authorize.');}
@@ -548,7 +565,12 @@ document.addEventListener('click',event=>{const tools=el('oura-tools');if(tools.
 el('oura-tools').addEventListener('keydown',event=>{if(event.key==='Escape' && el('oura-tools').open){event.preventDefault();el('oura-tools').open=false;el('oura-tools').querySelector('summary').focus();}});
 setInterval(()=>{if(!document.hidden && vaultId){ouraStatus().then(state=>{if(state.connected)loadOuraDay();}).catch(()=>{});}},60000);
 window.addEventListener('focus',()=>{if(vaultId){loadHistory();ouraStatus().then(()=>loadOuraDay()).catch(()=>{});}});
-request('/api/config').then(async config=>{vaultId=config.vault;el('vault').textContent=`Vault: ${config.vault}`;await load();loadHistory();ouraStatus().catch(error=>ouraMessage(error.message,true));}).catch(error=>status(error.message,true));
+request('/api/config').then(async config=>{
+  vaultId=config.vault;
+  el('vault').textContent=`Vault: ${config.vault}`;
+  el('medication-label').textContent=config.medication_label||'Medication';
+  await load();loadHistory();ouraStatus().catch(error=>ouraMessage(error.message,true));
+}).catch(error=>status(error.message,true));
 
 
 

@@ -20,7 +20,7 @@ const source=fs.readFileSync('static/app.js','utf8');
 const content=source.slice(source.indexOf('function content()'),source.indexOf('function showEditor('));
 for(const day of ['2026-11-07','2026-11-08']){
   const raw=plans.serializeHabits(value);
-  const controls={entry:{value:raw},'last-caffeine-intake':{dataset:{edited:'false'}},'drank-alcohol':{dataset:{edited:'true'},checked:true},'alcohol-amount':{value:'2'},jo:{checked:false},'jo-worth':{checked:false},'jo-why':{value:''}};
+  const controls={entry:{value:raw},'last-caffeine-intake':{dataset:{edited:'false'}},'drank-alcohol':{dataset:{edited:'true',answer:'true'}},'alcohol-amount':{value:'2'},medication:{dataset:{}},jo:{dataset:{}},'jo-worth':{dataset:{}},'jo-why':{value:''}};
   const context=vm.createContext({JournalPlans:plans,guided:true,period:'evening',entry:{date:day},reviewTasks:[],parts:[{title:'Reflection'}],
     el:id=>id.startsWith('phone-game-')?null:controls[id]||{value:'An answer.'}});
   vm.runInContext(content+'\nresult=content();',context);

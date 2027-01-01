@@ -49,7 +49,13 @@ def configured_sleep_start():
     return json.loads(config.read_text(encoding="utf-8")).get("sleep_analysis_start") if config.exists() else None
 
 
-def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_start=None):
+def configured_medication_label():
+    config = ROOT / "config.local.json"
+    value = json.loads(config.read_text(encoding="utf-8")).get("medication_label") if config.exists() else None
+    return value.strip() if isinstance(value, str) and value.strip() else 'Medication'
+
+
+def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_start=None, medication_label='Medication'):
     remote = remote or {}
     remote_origin = remote.get('origin', '')
     remote_login = remote.get('login', '')
@@ -172,7 +178,8 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                     return self.respond(200, insight_days(journal, oura, screen_time, sleep_start,
                                                           query.get('start', [''])[0], query.get('end', [''])[0]))
                 if url.path == "/api/config":
-                    return self.respond(200, {"vault": str(journal.vault), "app": "personal-journal", "version": 2})
+                    return self.respond(200, {"vault": str(journal.vault), "app": "personal-journal", "version": 2,
+                                              "medication_label": medication_label})
                 if url.path == '/api/entries':
                     return self.respond(200, {'entries': journal.history()})
                 if url.path == '/api/tasks':
@@ -300,7 +307,9 @@ def make_server(vault, database, port=8765, remote=None, bjj_root=None, sleep_st
                 if not isinstance(data, dict):
                     raise ValueError("Expected an entry object.")
                 if self.path == '/api/morning-walk':
-                    return self.respond(200, journal.save_morning_walk(data.get('date'), data.get('checked'), data.get('revision')))
+                    if 'checked' not in data:
+                        raise ValueError('Choose a morning walk answer or explicitly clear it.')
+                    return self.respond(200, journal.save_morning_walk(data.get('date'), data['checked'], data.get('revision')))
                 if self.path == '/api/task-change':
                     return self.respond(200, journal.change_tasks(data.get('date'), data.get('revision'), data))
                 if self.path == '/api/screen-time':
@@ -386,7 +395,8 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     args.vault = args.vault if args.vault is not None else configured_vault()
-    server = make_server(args.vault, args.database, args.port, configured_remote(), args.bjj_library or configured_bjj_library(), sleep_start=configured_sleep_start())
+    server = make_server(args.vault, args.database, args.port, configured_remote(), args.bjj_library or configured_bjj_library(),
+                         sleep_start=configured_sleep_start(), medication_label=configured_medication_label())
     server.oura_sync.start_worker()
     server.withings_sync.start_worker()
     print(f"Journal ready: http://127.0.0.1:{server.server_port} | Vault: {args.vault.resolve()}", flush=True)

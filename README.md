@@ -232,7 +232,9 @@ Tasks still live in Markdown. Morning bullets preserve the original plan, and th
 
 ### Daily check-ins
 
-**Morning walk** saves immediately for both periods. **Log no** records an explicit negative response. Leaving a habit unanswered keeps it unknown. In Evening, choose a last caffeine time or mark no caffeine, then optionally check **Drank alcohol** and choose an approximate amount. Save the evening entry to keep caffeine, drinking, ratings and reflection answers.
+Choose **Yes** or **No** for a habit. The dash clears an answer and leaves it unlogged. **Morning walk** saves immediately for both periods. In Evening, choose a last caffeine time or mark no caffeine. The medication question supports a custom label through `medication_label` in the ignored local settings file. Selecting Yes for drinking reveals the optional amount. Save the evening entry to keep those answers, ratings and reflections.
+
+Insights excludes unlogged answers. Previous checkbox forms sometimes saved a negative default without user input. Those defaults display as unlogged. The app preserves older metadata when you edit unrelated fields.
 
 Day satisfaction and productivity use 1–10 scales with descriptions. Select a rating again to clear it. Historical 1–5 ratings use 1, 3, 6, 8 and 10. Your progress shows 30 days of ratings, minutes to first productivity and a journaling streak. Historical sleep-interruption metadata remains in earlier notes.
 

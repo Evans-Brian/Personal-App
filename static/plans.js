@@ -93,11 +93,14 @@
   }
   function jo(text){
     const match=text.match(/<!-- evening-jo: (.*?) -->/);
-    let value={jo:false,worth_it:false,why:''};
-    if(match){try{value={...value,...JSON.parse(decodeURIComponent(match[1]))};}catch{}}
-    return {body:text.replace(/\n?<!-- evening-jo: .*? -->\s*$/,''),value};
+    let raw={};
+    if(match){try{raw=JSON.parse(decodeURIComponent(match[1]))||{};}catch{}}
+    // The original form wrote false even if a checkbox was never touched.
+    const answer=v=>v===true?true:raw.v===2 && v===false?false:null;
+    const value={jo:answer(raw.jo),worth_it:answer(raw.worth_it),why:raw.why||''};
+    return {body:text.replace(/\n?<!-- evening-jo: .*? -->\s*$/,''),value,metadata:match?'\n'+match[0]+'\n':''};
   }
-  function serializeJO(value){return '\n<!-- evening-jo: '+encodeURIComponent(JSON.stringify(value))+' -->\n';}
+  function serializeJO(value){return '\n<!-- evening-jo: '+encodeURIComponent(JSON.stringify({...value,v:2}))+' -->\n';}
   function habits(text){
     const match=text.match(/<!-- evening-habits: (.*?) -->/);
     let value={};
@@ -105,6 +108,36 @@
     return {body:text.replace(/\n?<!-- evening-habits: .*? -->\s*$/,''),value};
   }
   function serializeHabits(value){return '\n<!-- evening-habits: '+encodeURIComponent(JSON.stringify(value))+' -->\n';}
+  // Recover writing alongside a saved check-in. Require a common base and
+  // unchanged text on disk, and treat each habit's related fields as one edit.
+  function mergeHabitDraft(base,saved,draft){
+    if(typeof base!=='string')return null;
+    function read(text){
+      const matches=[...text.matchAll(/^<!-- evening-habits: (.*?) -->\r?$/gm)];
+      if(matches.length!==1)return null;
+      try{
+        const [marker,encoded]=matches[0],data=JSON.parse(decodeURIComponent(encoded));
+        return data && typeof data==='object' && !Array.isArray(data)?{marker,data}:null;
+      }catch{return null;}
+    }
+    const old=read(base),disk=read(saved),edit=read(draft);
+    if(!old || !disk || !edit || base.replace(old.marker,()=>disk.marker)!==saved)return null;
+    const groups=[['medication_taken'],['drank_alcohol','alcohol_amount'],['caffeine_last_intake','caffeine_after_4pm']];
+    const same=(a,b,key)=>JSON.stringify(a.data[key])===JSON.stringify(b.data[key]);
+    const known=new Set(groups.flat());
+    for(const key of new Set([...Object.keys(old.data),...Object.keys(disk.data)])){
+      if(!known.has(key) && !same(old,disk,key))return null;
+    }
+    for(const keys of groups){
+      if(keys.every(key=>same(old,disk,key)) || keys.every(key=>same(edit,disk,key)))continue;
+      if(keys.some(key=>!same(old,edit,key)))return null;
+      for(const key of keys){
+        if(Object.hasOwn(disk.data,key))edit.data[key]=disk.data[key];
+        else delete edit.data[key];
+      }
+    }
+    return draft.replace(edit.marker,()=>serializeHabits(edit.data).trim()+(edit.marker.endsWith('\r')?'\r':''));
+  }
   function isWeekend(day){
     const weekday=new Date(day+'T12:00:00').getDay();
     return weekday===0||weekday===6;
@@ -181,6 +214,6 @@
       return `- [${done?'x':' '}] ${text}`+marker;
     }).join('\n')+'\n\n';
   }
-  const api={journalDay,combineEvening,combinedEveningTitle,negativeEveningTitle,withNegativeFeelings,jo,serializeJO,habits,serializeHabits,isWeekend,workHabits,cleanWeekendWorkHabits,caffeine,withCaffeine,sleep,serializeSleep,items,morning,split,reconcile,serialize,optional,priorityTitle,secondaryTitle,review,upgrade};
+  const api={journalDay,combineEvening,combinedEveningTitle,negativeEveningTitle,withNegativeFeelings,jo,serializeJO,habits,serializeHabits,mergeHabitDraft,isWeekend,workHabits,cleanWeekendWorkHabits,caffeine,withCaffeine,sleep,serializeSleep,items,morning,split,reconcile,serialize,optional,priorityTitle,secondaryTitle,review,upgrade};
   if(typeof module!=='undefined')module.exports=api;else root.JournalPlans=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

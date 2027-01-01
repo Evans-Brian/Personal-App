@@ -1,4 +1,5 @@
 const paths={
+ pill:'M4.5 12.5 12.5 4.5a5 5 0 0 1 7 7l-8 8a5 5 0 1 1-7-7ZM8.5 8.5l7 7',
  menu:'M4 6h16M4 12h16M4 18h16',
  rail:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16',
  plus:'M12 4v16M4 12h16', check:'m5 12 4 4L19 6',close:'M6 6l12 12M18 6 6 18',

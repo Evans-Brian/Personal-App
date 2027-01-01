@@ -117,7 +117,7 @@ class ReviewsTest(unittest.TestCase):
         self.assertEqual(upcoming_tasks(self.j,DAY)['tasks'][0]['due'],'2026-09-21')
 
     def test_insights_uses_following_night_and_device_and_honors_cutoff(self):
-        habits=quote(json.dumps({'drank_alcohol':False,'caffeine_last_intake':'17:30'}))
+        habits=quote(json.dumps({'drank_alcohol':False,'caffeine_last_intake':'17:30','medication_taken':True}))
         self.save(DAY,'evening','My writing\n<!-- evening-habits: '+habits+' -->')
         self.j.save_morning_walk(DAY, False, self.j.read(DAY)['revision'])
         self.save('2026-09-16','morning','Another reflection')
@@ -131,6 +131,8 @@ class ReviewsTest(unittest.TestCase):
         self.assertNotIn('writing',json.dumps(data))
         earlier,day=data['days']
         self.assertIsNone(earlier['alcohol'])
+        self.assertIsNone(earlier['medication'])
+        self.assertEqual(day['medication'],1)
         self.assertIsNone(earlier['walk'])
         self.assertNotIn('next_sleep',earlier)
         self.assertEqual((day['walk'],day['alcohol'],day['late'],day['caffeine']),(0,0,1,1050))

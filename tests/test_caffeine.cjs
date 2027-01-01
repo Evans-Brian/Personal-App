@@ -12,22 +12,58 @@ class Element {
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(name,handler){this.events[name]=handler;}
 }
-function editor(habits={}){
-  const raw='### Reflection\n\nAn answer.\n'+plans.serializeHabits(habits),parent=new Element('section');
+function editor(habits={},privateData=''){
+  const raw='### Reflection\n\nAn answer.\n'+plans.serializeHabits(habits)+privateData,parent=new Element('section');
   let changes=0;
   const context=vm.createContext({JournalPlans:plans,document:{createElement:tag=>new Element(tag)},changed:()=>changes++});
-  const drank=new Element('input'),amount=new Element('select'),count=new Element('label');
-  const controls={entry:{value:raw},'caffeine-field':parent,'drank-alcohol':drank,'alcohol-amount':amount,'drink-count':count,jo:{checked:false},'jo-worth':{checked:false},'jo-why':{value:''}};
+  const drank=new Element('div'),amount=new Element('select'),count=new Element('label');
+  const controls={entry:{value:raw},'caffeine-field':parent,'drank-alcohol':drank,'alcohol-amount':amount,'drink-count':count,
+    medication:new Element('div'),jo:new Element('div'),'jo-worth':new Element('div'),'jo-details':new Element('div'),'jo-why':new Element('textarea')};
+  for(const [id,field] of Object.entries(controls))field.id=id;
   context.el=id=>controls[id]||{value:id.startsWith('answer-')?'An answer.':''};
-  vm.runInContext(picker,context);context.showIntake(plans.habits(raw).value);
+  vm.runInContext(picker,context);context.showIntake(plans.habits(raw).value);context.showPrivateHabits(raw);
   const nodes=[];function collect(node){nodes.push(node);node.children.forEach(collect);}collect(parent);
   const input=nodes.find(node=>node.id==='last-caffeine-intake'),status=nodes.find(node=>node.id==='caffeine-intake-status');
   const button=text=>nodes.find(node=>node.tag==='button' && node.textContent===text);
   controls['last-caffeine-intake']=input;
   Object.assign(context,{guided:true,period:'evening',entry:{date:'2026-11-06'},reviewTasks:[],parts:[{title:'Reflection'}]});
   vm.runInContext(content,context);
-  return {input,status,button,drank,amount,count,save:()=>plans.habits(context.content()).value,changes:()=>changes,nodes};
+  function choose(key,value){
+    const choices=controls[key].children.map(label=>label.children[0]);
+    for(const option of choices)option.checked=option.value===String(value);
+    choices.find(option=>option.checked).events.change();
+  }
+  return {input,status,button,drank,amount,count,choose,controls,raw:()=>context.content(),saveJO:()=>plans.jo(context.content()).value,
+    save:()=>plans.habits(context.content()).value,changes:()=>changes,nodes};
 }
+const checkin=editor();
+assert.equal(checkin.saveJO().jo,null);
+assert.equal(checkin.save().medication_taken,undefined);
+assert.equal(checkin.controls['jo-details'].hidden,true);
+checkin.choose('jo',true);
+assert.equal(checkin.saveJO().jo,true);
+assert.equal(checkin.controls['jo-details'].hidden,false);
+assert.equal(checkin.saveJO().worth_it,null);
+checkin.choose('jo-worth',false);
+assert.equal(checkin.saveJO().worth_it,false);
+assert.equal(checkin.save().drank_alcohol,undefined);
+checkin.choose('jo',false);
+assert.equal(checkin.saveJO().jo,false);
+assert.equal(checkin.saveJO().worth_it,null);
+assert.equal(checkin.controls['jo-details'].hidden,true);
+checkin.choose('jo',null);
+assert.equal(checkin.saveJO().jo,null);
+for(const value of [true,false,null]){
+  checkin.choose('medication',value);
+  const stored=checkin.save();
+  assert.equal(stored.medication_taken,value);
+  assert.equal(editor(stored).controls.medication.dataset.answer,String(value));
+}
+const legacy='\n<!-- evening-jo: '+encodeURIComponent(JSON.stringify({jo:false,worth_it:false,why:''}))+' -->\n';
+const previous=editor({},legacy);
+previous.choose('medication',true);
+assert.equal(previous.saveJO().jo,null);
+assert.ok(previous.raw().endsWith(legacy));
 for(const [time,after] of [['00:00',false],['08:45',false],['15:00',false],['16:00',false],['16:01',true],['17:00',true],['19:00',true],['23:59',true],['none',false],[null,null],['25:00',null],['7 p.m.',null],['17:00\n',null],[1700,null]]){
   assert.equal(plans.caffeine({caffeine_last_intake:time}).after4pm,after);
 }
@@ -70,19 +106,21 @@ console.log('Caffeine picker, quick choices, custom times, unknown logs and lega
 const intake=editor({caffeine_after_4pm:true,custom:'kept'});
 assert.equal(intake.count.hidden,true);
 assert.deepEqual(intake.save(),{caffeine_after_4pm:true,custom:'kept'});
-intake.drank.checked=true;intake.drank.onchange();
+intake.choose('drank-alcohol',true);
 assert.equal(intake.count.hidden,false);
 assert.equal(intake.save().drank_alcohol,true);
 assert.equal(intake.save().alcohol_amount,null);
 for(const value of ['under-1','1','2','3','4','5','6+']){
   intake.amount.value=value;intake.amount.onchange();
   const restored=editor(intake.save());
-  assert.equal(restored.drank.checked,true);assert.equal(restored.count.hidden,false);
+  assert.equal(restored.drank.dataset.answer,'true');assert.equal(restored.count.hidden,false);
   assert.equal(restored.amount.value,value);
   restored.button('4 p.m.').events.click();
   assert.deepEqual(restored.save(),{custom:'kept',caffeine_last_intake:'16:00',drank_alcohol:true,alcohol_amount:value});
 }
 assert.equal(intake.changes(),8);
-intake.drank.checked=false;intake.drank.onchange();
+intake.choose('drank-alcohol',false);
 assert.equal(intake.count.hidden,true);assert.equal(intake.amount.value,'');
 assert.deepEqual(intake.save(),{custom:'kept',caffeine_after_4pm:true,drank_alcohol:false,alcohol_amount:null});
+intake.choose('drank-alcohol',null);
+assert.equal(intake.save().drank_alcohol,null);

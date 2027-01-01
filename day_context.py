@@ -5,19 +5,19 @@ import re
 
 
 FRONTMATTER = re.compile(r'\A---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|\Z)', re.M)
-WALK_FIELD = re.compile(r'^morning_walk:[ \t]*(true|false)(?=[ \t]*(?:#[^\r\n]*)?\r?$)', re.M)
+WALK_FIELD = re.compile(r'^morning_walk:[ \t]*(true|false|null)(?=[ \t]*(?:#[^\r\n]*)?\r?$)', re.M)
 
 
 def morning_walk(text):
     front = FRONTMATTER.match(text)
     field = front and WALK_FIELD.search(front[1])
-    return field[1] == 'true' if field else None
+    return json.loads(field[1]) if field else None
 
 
 def set_morning_walk(text, checked):
     """Update only the day-level flag, outside both independently edited sections."""
-    if not isinstance(checked, bool):
-        raise ValueError('Morning walk must be true or false.')
+    if checked is not None and not isinstance(checked, bool):
+        raise ValueError('Morning walk must be true, false or null.')
     front = FRONTMATTER.match(text)
     if not front:
         raise ValueError('The journal needs valid frontmatter to save a morning walk.')

@@ -2,7 +2,8 @@
 (() => {
   const metrics={
     walk:['Morning walk','binary'],late:['Caffeine after 4 PM','binary'],caffeine:['Last caffeine','clock'],
-    alcohol:['Drank alcohol','binary'],screen:['Screen time','duration'],social:['Social media','duration'],
+    medication:['Medication','binary'],alcohol:['Drank alcohol','binary'],
+    screen:['Screen time','duration'],social:['Social media','duration'],
     sleep:['Total sleep','duration'],awake:['Awake during sleep','minutes'],latency:['Time to fall asleep','minutes'],
     score:['Sleep score','score'],productive:['Productivity','rating'],satisfaction:['Day satisfaction','rating'],
     first:['Time to first productivity','minutes']
@@ -100,6 +101,8 @@
     ySelect.value=['late','caffeine','alcohol'].includes(x)?'awake':x==='productive'?'satisfaction':'productive';
   }
   function insights(data,box){
+    metrics.medication[0]=el('medication-label').textContent;
+    xSelect.querySelector('option[value="medication"]').textContent=metrics.medication[0];
     if(firstVisit){
       firstVisit=false;
       // Start with a usable comparison even when a newly added habit has no logs.
@@ -130,7 +133,7 @@
       ${stat(binary?yes+' yes · '+(pairs-yes)+' no':format(x,a),binary?xlabel:'Average · '+xlabel)}
       ${stat(format(y,b),'Average · '+ylabel)}</div>`;
     if(!pairs){
-      box.insertAdjacentHTML('beforeend',`<h2>No paired days yet</h2><p class="neutral">Choose a longer period or another comparison.${binary?' A blank check-in is unknown. Use “Log no” for an explicit no.':''}</p>`);
+      box.insertAdjacentHTML('beforeend','<h2>No paired days yet</h2><p class="neutral">Choose a longer period or another comparison.</p>');
       return;
     }
     box.insertAdjacentHTML('beforeend',`<h2>${esc(ylabel)} · ${esc(xlabel)}</h2>
